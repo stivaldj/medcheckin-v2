@@ -824,3 +824,46 @@ describe('condições em catálogo (D36)', () => {
     expect(catalogAfter.find((c: { id: string }) => c.id === condition.id).patients).toBe(1);
   });
 });
+
+describe('avisos de alerta (spec 2026-12-04)', () => {
+  it('GET devolve o default; PUT grava, audita e recusa horário inválido', async () => {
+    const { GET, PUT } = await import('../app/api/settings/alert-notices/route');
+    const g = await GET(req('/api/settings/alert-notices', { headers: H() }), params({}));
+    expect(await g.json()).toEqual({
+      email_enabled: true,
+      severities: ['critical', 'high'],
+      window_start: '07:00',
+      window_end: '21:00',
+    });
+    const body = {
+      email_enabled: true,
+      severities: ['medium', 'critical'],
+      window_start: '08:00',
+      window_end: '20:00',
+    };
+    const p = await PUT(
+      req('/api/settings/alert-notices', {
+        method: 'PUT',
+        headers: H(),
+        body: JSON.stringify(body),
+      }),
+      params({}),
+    );
+    expect(p.status).toBe(200);
+    expect((await p.json()).severities).toEqual(['critical', 'medium']);
+    expect(
+      await db('access_audit')
+        .where({ action: 'alert_notices.update', user_id: fx.userId })
+        .first(),
+    ).toBeTruthy();
+    const bad = await PUT(
+      req('/api/settings/alert-notices', {
+        method: 'PUT',
+        headers: H(),
+        body: JSON.stringify({ ...body, window_end: '25:00' }),
+      }),
+      params({}),
+    );
+    expect(bad.status).toBe(400);
+  });
+});

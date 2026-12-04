@@ -4,6 +4,7 @@ import { planCheckins, expireCheckins } from './planner.js';
 import { dispatchDueCheckins } from '../checkin/engine.js';
 import { dispatchDueRoutineAlarms } from './routineAlarms.js';
 import { evaluateAllAlerts } from '../alerts/evaluate.js';
+import { dispatchAlertNotices } from '../alerts/notices.js';
 import { applyRetention } from '../lgpd/retention.js';
 import { logger } from '../logger.js';
 import { checkBackupFreshness } from '../backup/watch.js';
@@ -43,7 +44,7 @@ export async function getSystemState(db) {
 export async function runCycle(
   db,
   now,
-  { notifier, force = false, maxLateMin, backupWatch = null } = {},
+  { notifier, force = false, maxLateMin, mailer = null, appBaseUrl, backupWatch = null } = {},
 ) {
   if (!notifier) throw new Error('runCycle: notifier obrigatório (fail-closed).');
   const nowDT = toDT(now);
@@ -76,6 +77,14 @@ export async function runCycle(
     }
     await setSystemState(db, STATE_KEYS.lastAlerts, nowDT.toISO());
   }
+  // Aviso à médica a cada ciclo (não só de hora em hora): o alerta que esperou a janela abrir sai
+  // logo na abertura. Erro aqui não derruba o ciclo — o alerta continua no app.
+  const alertNotices = await dispatchAlertNotices(db, nowDT, { mailer, appBaseUrl }).catch(
+    (err) => {
+      logger.error('alert_notice.cycle_failed', { message: err?.message });
+      return { error: true };
+    },
+  );
   let retention = null;
   const lastRetRaw =
     cache[STATE_KEYS.lastRetention] ?? (await getSystemState(db))[STATE_KEYS.lastRetention] ?? null;
@@ -102,6 +111,7 @@ export async function runCycle(
     alarms,
     push_tests: pushTests,
     alerts,
+    alert_notices: alertNotices,
     backup,
     retention,
   };

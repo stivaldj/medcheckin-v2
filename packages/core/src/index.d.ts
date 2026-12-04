@@ -263,6 +263,7 @@ export interface CycleSummary {
   };
   alarms: { due: number; sent: number; failed: number; duplicate: number; no_respondent: number };
   alerts: { patients: number; results: unknown[] } | null;
+  alert_notices: AlertNoticeResult;
   backup: BackupWatchResult | null;
   retention: {
     notifications: number;
@@ -278,10 +279,37 @@ export function runCycle(
   opts: {
     notifier: Notifier;
     force?: boolean;
+    mailer?: Mailer | null;
+    appBaseUrl?: string;
     maxLateMin?: number;
     backupWatch?: BackupWatchOptions | null;
   },
 ): Promise<CycleSummary>;
+
+export type AlertSeverity = 'critical' | 'high' | 'medium';
+export interface AlertNoticeSettings {
+  email_enabled: boolean;
+  severities: AlertSeverity[];
+  window_start: string;
+  window_end: string;
+}
+export type AlertNoticeResult =
+  | { skipped: 'no_mailer' }
+  | { clinics: number; alerts: number; emails: number; failed: number }
+  | { error: true };
+export const ALERT_NOTICE_DEFAULTS: Readonly<AlertNoticeSettings>;
+export function getAlertNoticeSettings(db: Knex, clinicId: string): Promise<AlertNoticeSettings>;
+export function saveAlertNoticeSettings(
+  db: Knex,
+  session: Session,
+  input: Partial<AlertNoticeSettings>,
+): Promise<AlertNoticeSettings>;
+export function inNoticeWindow(localDt: unknown, start: string, end: string): boolean;
+export function dispatchAlertNotices(
+  db: Knex,
+  now: Instant,
+  opts: { mailer?: Mailer | null; appBaseUrl?: string },
+): Promise<AlertNoticeResult>;
 
 /* ---- vigia do backup ---------------------------------------------------- */
 export interface BackupWatchOptions {
@@ -674,6 +702,8 @@ export interface RespondentRow {
   accepted_at: Date | string | null;
   consent_version: string | null;
   consent_at: Date | string | null;
+  /** D41: quando o respondente saiu do acompanhamento pelo app (revogou o consentimento). */
+  consent_revoked_at: Date | string | null;
   /** E9.3: o app abriu em modo instalado neste aparelho (primeira vez). */
   install_confirmed_at: Date | string | null;
   /** E9.3: a pessoa confirmou que um teste de aviso ENVIADO chegou. */
@@ -1457,3 +1487,15 @@ export function executeImport(
   deps: { readPdf: (file: string) => Promise<Buffer | null> },
   now?: Instant,
 ): Promise<{ created: number; matched: number; attached: number; notes: number }>;
+
+export function sendCheckinNow(
+  db: Knex,
+  session: Session,
+  patientId: string,
+  now?: Instant,
+): Promise<{ checkinId: string; mode: 'antecipado' | 'novo' }>;
+export function optOutRespondent(
+  db: Knex,
+  session: Session,
+  now?: Instant,
+): Promise<{ patientId: string; patientPaused: boolean }>;

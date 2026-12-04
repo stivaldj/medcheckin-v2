@@ -39,6 +39,13 @@ export {
 } from './alerts/actions.js';
 export { detectScoreRules, evaluateThreshold } from './alerts/rules.js';
 export {
+  dispatchAlertNotices,
+  getAlertNoticeSettings,
+  saveAlertNoticeSettings,
+  inNoticeWindow,
+  ALERT_NOTICE_DEFAULTS,
+} from './alerts/notices.js';
+export {
   computeDailyScore,
   normalizeToTen,
   computeTrend,
@@ -81,6 +88,8 @@ export {
   removePatientCondition,
   listPatientConditions,
 } from './conditions/index.js';
+export { sendCheckinNow } from './checkin/sendNow.js';
+export { optOutRespondent } from './lgpd/optOut.js';
 export { createNote, updateNote, deleteNote, listNotes, noteDay } from './notes/index.js';
 export { patientTimeline } from './patients/timeline.js';
 export {

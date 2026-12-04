@@ -2,10 +2,10 @@ import {
   loadConfig,
   createDb,
   createWebPushNotifier,
+  createSmtpMailer,
   runCycle,
   logger,
   startHealthServer,
-  createSmtpMailer,
 } from '@medcheckin/core';
 
 /**
@@ -23,6 +23,16 @@ const notifier = createWebPushNotifier(
   },
   db,
 );
+// Aviso de alerta à médica por e-mail: sem SMTP o scheduler sobe assim mesmo (o alerta segue no
+// app), mas diz no log que o aviso está desligado.
+const mailer =
+  process.env.SMTP_HOST && process.env.EMAIL_FROM ? createSmtpMailer(process.env) : null;
+if (!mailer) logger.warn('alert_notice.disabled', { reason: 'SMTP_HOST/EMAIL_FROM ausentes' });
+const appBaseUrl = process.env.APP_BASE_URL || '';
+if (mailer && !appBaseUrl)
+  logger.warn('alert_notice.no_base_url', {
+    reason: 'APP_BASE_URL ausente: link do e-mail sai relativo',
+  });
 const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
 
 // Vigia do backup (BACKUP_WATCH=1 no compose de produção): e-mail para ALERT_EMAIL quando passar
@@ -30,17 +40,10 @@ const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
 let backupWatch = null;
 if (process.env.BACKUP_WATCH === '1') {
   const to = process.env.ALERT_EMAIL || null;
-  let mailer = null;
-  if (to) {
-    try {
-      mailer = createSmtpMailer(process.env);
-    } catch (err) {
-      logger.error('backup.watch_no_smtp', { message: err?.message });
-    }
-  } else logger.warn('backup.watch_no_recipient');
+  if (!to) logger.warn('backup.watch_no_recipient');
   const hours = Number(process.env.BACKUP_ALERT_HOURS || 36);
   backupWatch = {
-    mailer,
+    mailer: to ? mailer : null, // o mesmo SMTP do aviso de alerta
     to,
     alertHours: Number.isFinite(hours) && hours > 0 ? hours : 36,
     startedAt: new Date(), // carência de 2 h: o PC que volta de dias desligado ainda faz o catch-up
@@ -57,7 +60,12 @@ async function tick() {
   }
   running = true;
   try {
-    const summary = await runCycle(db, new Date(), { notifier, backupWatch });
+    const summary = await runCycle(db, new Date(), {
+      notifier,
+      mailer,
+      appBaseUrl,
+      backupWatch,
+    });
     return summary;
   } catch (err) {
     logger.error('scheduler.cycle_failed', { message: err?.message, name: err?.name });

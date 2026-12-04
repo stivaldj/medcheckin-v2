@@ -28,6 +28,7 @@ export async function exportPatientData(db, session, patientId, now) {
       'accepted_at',
       'consent_version',
       'consent_at',
+      'consent_revoked_at',
       'created_at',
     );
   const medications = await db('medications as m')
