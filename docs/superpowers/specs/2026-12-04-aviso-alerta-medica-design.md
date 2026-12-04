@@ -23,7 +23,8 @@ em que horário fica configurável, porque a médica decide depois.
   (`update … set notified_at where notified_at is null returning`) os alertas abertos, das
   gravidades escolhidas, com até 24 h, e manda o e-mail. Falha no envio devolve `notified_at` a
   null (tenta no ciclo seguinte) e loga `alert_notice.failed`.
-- Alerta resolvido ou silenciado antes da janela abrir não é avisado.
+- Só alerta `open` avisa: reconhecido, resolvido ou silenciado antes da janela abrir não vira e-mail.
+- Entrega at-most-once: se ao menos uma médica recebeu, o alerta conta como avisado (quem teve falha de SMTP vê no app e no log); crash entre o claim e o envio também perde o aviso, que segue no app.
 - Scheduler sem SMTP: a fase é pulada e loga `alert_notice.disabled` (o resto do ciclo segue).
 - Configurações → card **Avisos de alerta**: liga/desliga, gravidades, início e fim. API
   `GET/PUT /api/settings/alert-notices` (só médica; grava `alert_notices.update` na auditoria).

@@ -148,6 +148,23 @@ describe('aviso de alerta à médica (spec 2026-12-04)', () => {
     expect(await dispatchAlertNotices(db, AT('09:06'), { mailer })).toMatchObject({ alerts: 1 });
   });
 
+  it('reconhecido ou silenciado não vira e-mail', async () => {
+    const [silenced] = await db('alerts')
+      .insert(alert({ code: 'side_effect' }))
+      .returning('*');
+    await db('alerts').insert(alert({ status: 'acknowledged' }));
+    await db('alert_silences').insert({
+      patient_id: silenced.patient_id,
+      code: 'side_effect',
+      until_at: AT('23:00'),
+      created_by: fx.doctor.id,
+    });
+    const mailer = fakeMailer();
+    expect(await dispatchAlertNotices(db, AT('09:05'), { mailer })).toMatchObject({ alerts: 0 });
+    expect(mailer.sent).toHaveLength(0);
+    await db('alert_silences').del();
+  });
+
   it('sem mailer a fase é pulada', async () => {
     expect(await dispatchAlertNotices(db, AT('09:05'), {})).toEqual({ skipped: 'no_mailer' });
   });

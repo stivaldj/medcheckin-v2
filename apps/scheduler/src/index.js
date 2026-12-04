@@ -29,6 +29,10 @@ const mailer =
   process.env.SMTP_HOST && process.env.EMAIL_FROM ? createSmtpMailer(process.env) : null;
 if (!mailer) logger.warn('alert_notice.disabled', { reason: 'SMTP_HOST/EMAIL_FROM ausentes' });
 const appBaseUrl = process.env.APP_BASE_URL || '';
+if (mailer && !appBaseUrl)
+  logger.warn('alert_notice.no_base_url', {
+    reason: 'APP_BASE_URL ausente: link do e-mail sai relativo',
+  });
 const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
 const once = process.argv.includes('--once');
 

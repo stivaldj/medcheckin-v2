@@ -36,7 +36,7 @@ export async function getAlertNoticeSettings(db, clinicId) {
 
 export async function saveAlertNoticeSettings(db, session, input) {
   const s = {
-    email_enabled: input?.email_enabled !== false,
+    email_enabled: input?.email_enabled !== false && input?.email_enabled !== 'false',
     severities: Array.isArray(input?.severities) ? input.severities : [],
     window_start: String(input?.window_start ?? ''),
     window_end: String(input?.window_end ?? ''),
@@ -102,12 +102,21 @@ export async function dispatchAlertNotices(db, now, { mailer, appBaseUrl } = {})
 
     const claimed = await db('alerts')
       .whereNull('notified_at')
-      .whereNot('status', 'resolved')
+      // só o que a médica ainda não viu: reconhecido (acknowledged) ou resolvido não avisa
+      .where('status', 'open')
       .whereIn('severity', cfg.severities)
       .andWhere('first_seen_at', '>=', since)
       .whereIn(
         'patient_id',
         db('patients').where({ clinic_id: c.id, status: 'active' }).select('id'),
+      )
+      // silenciado no app (do código ou do paciente todo) não vira e-mail
+      .whereNotExists(
+        db('alert_silences as s')
+          .whereRaw('s.patient_id = alerts.patient_id')
+          .andWhere((q) => q.whereNull('s.code').orWhereRaw('s.code = alerts.code'))
+          .andWhere('s.until_at', '>', nowDT.toJSDate())
+          .select(db.raw('1')),
       )
       .update({ notified_at: nowDT.toJSDate() })
       .returning(['id', 'severity']);
@@ -129,6 +138,8 @@ export async function dispatchAlertNotices(db, now, { mailer, appBaseUrl } = {})
         });
       }
     }
+    // Pelo menos uma médica recebeu: o alerta conta como avisado (at-most-once por médica;
+    // quem teve falha de SMTP vê no app e no log `alert_notice.failed`). Ninguém recebeu: volta.
     if (!sent) {
       // ninguém recebeu: devolve para tentar no próximo ciclo
       await db('alerts')
