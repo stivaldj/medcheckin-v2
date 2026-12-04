@@ -1461,6 +1461,12 @@ export function executeImport(
   now?: Instant,
 ): Promise<{ created: number; matched: number; attached: number; notes: number }>;
 
+export function sendCheckinNow(
+  db: Knex,
+  session: Session,
+  patientId: string,
+  now?: Instant,
+): Promise<{ checkinId: string; mode: 'antecipado' | 'novo' }>;
 export function optOutRespondent(
   db: Knex,
   session: Session,
