@@ -5,7 +5,7 @@ Documento de referência para a operação do piloto. Não substitui parecer jur
 ## Papéis
 
 - **Controladora:** a clínica (Dra. Rafaela Trevisan) — decide finalidade e meios.
-- **Operador:** quem hospeda/opera o software (VPS, backups) — trata dados só sob instrução da controladora.
+- **Operador:** quem hospeda/opera o software (hoje o PC da clínica em casa, `docs/DEPLOY-CASA.md`; a migração para VPS está em estudo), backups e e-mail de envio — trata dados só sob instrução da controladora.
 - **Titulares:** pacientes e respondentes (cuidadores).
 
 ## Dados tratados e finalidade
@@ -32,7 +32,7 @@ Documento de referência para a operação do piloto. Não substitui parecer jur
 | Correção                            | Editar paciente/respondentes na UI (audit `update`)                                                                                                                                                                                  | `/pacientes/[id]`                                                                     |
 | Eliminação                          | **Anonimização** (não há apagamento físico do prontuário — ver Guarda)                                                                                                                                                               | `POST /api/patients/[id]/anonymize` (motivo + confirmação do nome), audit `anonymize` |
 | Revogação do consentimento          | **O próprio respondente:** "Sair do acompanhamento" no app (`/p/sair`, D41) — desfaz o aceite, revoga sessões, push e convite, pausa o paciente se não sobrar ninguém e alerta a médica. **A médica:** "Pausar envios" ou anonimizar | `POST /api/p/opt-out`, audit `consent.revoke`                                         |
-| Informação sobre compartilhamento   | Não há compartilhamento com terceiros além do provedor de push (endpoint do navegador) e do provedor de e-mail (link mágico)                                                                                                         | este documento                                                                        |
+| Informação sobre compartilhamento   | Não há compartilhamento com terceiros além do provedor de push (endpoint do navegador) e do provedor de e-mail (link mágico, convite e aviso de alerta à médica, este sem nome nem dado clínico — D40)                               | este documento                                                                        |
 
 ### Anonimização — o que muda e o que fica
 
@@ -52,7 +52,7 @@ Mantém (sem identificação): respostas numéricas e de escolha, scores diário
 - **Anexos** (`attachments` + arquivos em `UPLOADS_DIR`) são dado de saúde do titular (exames, prontuários antigos): base legal = tutela da saúde e guarda do prontuário. Só PDF, JPG e PNG, tipo conferido pelo conteúdo, até 25 MB. Servidos só à médica da clínica, com auditoria `attachments.read` a cada abertura. **Ocultar** grava `deleted_at`; o arquivo fica.
 - **Export** (`export.zip`): `attachments.json` com metadados de todos (inclusive ocultos) e os arquivos em `anexos/`. **Anonimização**: os arquivos são apagados do disco e `original_name` vira `anexo N`.
 - **Backup**: o volume de anexos entra no backup diário como segunda parte (`uploads-*.tar.enc`), cifrada com a mesma frase; o restore drill confere que cada anexo do banco existe no tar.
-- **Pacientes importados** (status **Cadastrado**) vêm do sistema anterior da clínica (Versatilis), com cadastro, condições, datas de consulta e o PDF do prontuário. Não têm consentimento v2 e **não recebem nada**; a base legal é a continuidade do cuidado e a guarda do prontuário. O termo v2 é pedido em **Iniciar acompanhamento**, e só então o paciente passa a ativo. A importação registra `patients.import` na auditoria.
+- **Pacientes importados** (status **Cadastrado**) vêm do sistema anterior da clínica (Versatilis), com cadastro, condições, datas de consulta e o PDF do prontuário. Nunca aceitaram o termo do MedCheck-in e **não recebem nada**; a base legal é a continuidade do cuidado e a guarda do prontuário. O termo vigente é pedido em **Iniciar acompanhamento**, e só então o paciente passa a ativo. A importação registra `patients.import` na auditoria.
 
 ## Aviso de alerta à médica — D40
 
@@ -89,3 +89,9 @@ Mantém (sem identificação): respostas numéricas e de escolha, scores diário
 ## Termo de consentimento — versão vigente `v1`
 
 Exibido em `/p/convite/[token]` (respondente) e confirmado pela médica no cadastro (paciente). Alterar o texto ⇒ nova versão (`v2`) e novo aceite dos respondentes (a UI mostra a versão aceita em Configurações).
+
+**Defasagens conhecidas do texto v1** (corrigir exige termo v2 e reaceite — decisão da médica, ver DECISOES §14):
+
+- Diz que a exportação ou exclusão se pede "à clínica"; desde D41 o respondente também sai sozinho pelo app (`/p/sair`), e "exclusão" na prática é anonimização (a guarda do prontuário impede apagar).
+- Fala em "confirmações de dose"; o v2 registra a tomada confirmada pelo respondente na rotina de alarmes (`medication_intakes`), o que o texto cobre, mas não cita os anexos e notas clínicas importados do sistema anterior (E12.2).
+- Não menciona o aviso por e-mail à médica (D40), que não leva dado do titular.
