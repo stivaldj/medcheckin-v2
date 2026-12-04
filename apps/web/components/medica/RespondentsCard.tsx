@@ -226,7 +226,8 @@ export function RespondentsCard({
               {r.consent_revoked_at && !r.accepted_at && (
                 <p className="mt-2 text-sm text-destructive" data-testid="opted-out">
                   Saiu do acompanhamento pelo app em {fmtDateTime(r.consent_revoked_at)}. Para
-                  voltar, gere um link novo e peça um novo aceite do termo.
+                  voltar, envie o link abaixo (o antigo não vale mais), peça o novo aceite do termo
+                  e, se o paciente estiver pausado, use Retomar envios.
                 </p>
               )}
               <div className="mt-2">

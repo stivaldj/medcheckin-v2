@@ -106,9 +106,21 @@ export async function dispatchAlertNotices(db, now, { mailer, appBaseUrl } = {})
       .where('status', 'open')
       .whereIn('severity', cfg.severities)
       .andWhere('first_seen_at', '>=', since)
-      .whereIn(
-        'patient_id',
-        db('patients').where({ clinic_id: c.id, status: 'active' }).select('id'),
+      // paciente ativo; a saída pelo app (opt_out, D41) avisa mesmo com o paciente já pausado
+      .where((q) =>
+        q
+          .whereIn(
+            'patient_id',
+            db('patients').where({ clinic_id: c.id, status: 'active' }).select('id'),
+          )
+          .orWhere((q2) =>
+            q2
+              .where('code', 'opt_out')
+              .whereIn(
+                'patient_id',
+                db('patients').where({ clinic_id: c.id, status: 'paused' }).select('id'),
+              ),
+          ),
       )
       // silenciado no app (do código ou do paciente todo) não vira e-mail
       .whereNotExists(

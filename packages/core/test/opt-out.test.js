@@ -56,6 +56,20 @@ describe('opt-out do respondente', () => {
       await db('access_audit').where({ action: 'consent.revoke', respondent_id: r.id }),
     ).toHaveLength(1);
 
+    // a médica recebe o e-mail mesmo com o paciente pausado
+    const { dispatchAlertNotices } = await import('../src/alerts/notices.js');
+    const { fakeMailer } = await import('../src/auth/mailer.js');
+    const mailer = fakeMailer();
+    await db('alert_notice_settings').insert({
+      clinic_id: fx.clinic.id,
+      email_enabled: true,
+      severities: ['high'],
+      window_start: '00:00',
+      window_end: '00:00',
+    });
+    expect(await dispatchAlertNotices(db, NOW, { mailer })).toMatchObject({ alerts: 1 });
+    expect(mailer.sent[0].subject).toContain('1 alto');
+
     // o link antigo não entra mais
     await expect(
       acceptInvite(db, { inviteToken: r.invite_token, consentVersion: 'v1' }, NOW),

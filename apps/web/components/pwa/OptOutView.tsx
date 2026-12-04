@@ -29,7 +29,7 @@ export function OptOutView() {
         <h1 className="text-xl font-semibold tracking-tight">Você saiu do acompanhamento</h1>
         <p className="text-[15px] leading-relaxed text-muted-foreground">
           Não vamos mais mandar lembretes nem check-ins para este celular. A médica foi avisada.
-          Para voltar, peça a ela um link novo.
+          Para voltar, fale com a médica: ela manda um link novo e retoma o acompanhamento.
         </p>
       </div>
     );
@@ -45,7 +45,7 @@ export function OptOutView() {
           O que você já respondeu continua no prontuário, que a clínica é obrigada a guardar. Se
           quiser que seus dados sejam apagados, peça à médica.
         </li>
-        <li>Para voltar, basta pedir um link novo à médica.</li>
+        <li>Para voltar, fale com a médica: ela manda um link novo e retoma o acompanhamento.</li>
       </ul>
       <label className="flex items-start gap-3 text-[15px]">
         <Checkbox

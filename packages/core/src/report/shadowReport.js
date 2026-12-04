@@ -175,7 +175,7 @@ export async function shadowReport(db, { clinicId, from, to, now }) {
         )
         .orderBy('at')
     : [];
-  const NOISE = ['no_response', 'delivery_failed'];
+  const NOISE = ['no_response', 'delivery_failed', 'opt_out'];
   const by_code = {};
   const toConduct = [];
   for (const a of alertRows) {

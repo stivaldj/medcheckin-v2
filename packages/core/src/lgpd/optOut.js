@@ -9,7 +9,7 @@ import { logger } from '../logger.js';
  * Numa transação: o aceite é desfeito (`accepted_at` null; scheduler, alarmes e testes de aviso só
  * falam com quem aceitou), o convite antigo morre (token novo), as inscrições de push e as sessões
  * dele são revogadas. Se não sobrou ninguém aceito, o paciente é pausado. A médica recebe um
- * alerta `opt_out` (alto — entra no aviso por e-mail padrão). Nenhum dado é apagado: o prontuário
+ * alerta `opt_out` (alto — entra no aviso por e-mail padrão, mesmo com o paciente pausado). Nenhum dado é apagado: o prontuário
  * tem guarda obrigatória; apagar a identificação é a anonimização, feita pela médica.
  */
 export async function optOutRespondent(db, session, now) {
