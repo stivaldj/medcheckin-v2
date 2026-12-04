@@ -1,17 +1,24 @@
 import type { ReactNode } from 'react';
-import { IBM_Plex_Mono, Instrument_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
 /* Duas famílias com papéis distintos: sans para o que uma pessoa escreveu, mono para o que
-   o sistema mediu (horários, escalas, contagens). É a regra "nenhum número sem fonte" visível. */
-const sans = Instrument_Sans({
-  subsets: ['latin'],
+   o sistema mediu (horários, escalas, contagens). É a regra "nenhum número sem fonte" visível.
+   Arquivos no repo (app/fonts, licença OFL ao lado), não no Google Fonts: o build não pode
+   depender de rede — em 04/12 o build da produção caiu por timeout no fonts.googleapis.com. */
+const sans = localFont({
+  src: './fonts/instrument-sans-latin-wght-normal.woff2',
+  weight: '400 700',
+  style: 'normal',
   display: 'swap',
   variable: '--font-sans',
 });
-const mono = IBM_Plex_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+const mono = localFont({
+  src: [
+    { path: './fonts/ibm-plex-mono-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/ibm-plex-mono-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/ibm-plex-mono-latin-600-normal.woff2', weight: '600', style: 'normal' },
+  ],
   display: 'swap',
   variable: '--font-mono',
 });
