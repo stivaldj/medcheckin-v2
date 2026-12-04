@@ -9,6 +9,10 @@
 #     "executar estando o usuário conectado ou não" (pede a senha do Windows uma vez, numa janela
 #     segura; ela fica guardada pelo Agendador, não aqui), com o caminho absoluto do wsl.exe e a
 #     distribuição conferida. A tarefa antiga falhava no boot (resultado 2).
+#     A tarefa roda um vigia (C:\ProgramData\medcheckin\wsl-keepalive.ps1) que sobe o WSL e, se ele
+#     cair, sobe de novo em 30 s. Foi o que derrubou a produção em 04/12 às 03:06: o Windows Update
+#     instalou uma versão nova do WSL e o WSL inteiro parou. Cada tentativa fica registrada em
+#     C:\ProgramData\medcheckin\wsl-keepalive.log.
 #  2. Energia: nunca suspender nem hibernar na tomada; desliga a hibernação (e com ela a
 #     "inicialização rápida", que atrapalha o boot do WSL).
 #  3. Windows Update: não reiniciar sozinho com usuário conectado (política; vale no Pro, e no Home
@@ -53,9 +57,26 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
   Info "tarefa antiga $TaskName removida"
 }
-# `sleep infinity` mantém o WSL vivo (sem nada rodando ele desliga); o systemd dele sobe o Docker,
-# e o Docker sobe os containers (restart: unless-stopped).
-$action = New-ScheduledTaskAction -Execute $wsl -Argument "-d $Distro --exec /bin/sh -c 'exec sleep infinity'"
+# Vigia: `sleep infinity` mantém o WSL vivo (sem nada rodando ele desliga); o systemd dele sobe o
+# Docker, e o Docker sobe os containers (restart: unless-stopped). Se o WSL parar (atualização do
+# WSL pelo Windows Update, wsl --shutdown, falha no boot), o laço sobe de novo em 30 s.
+$dir = Join-Path $env:ProgramData 'medcheckin'
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$keepalive = Join-Path $dir 'wsl-keepalive.ps1'
+@"
+`$log = '$dir\wsl-keepalive.log'
+while (`$true) {
+  if ((Test-Path `$log) -and (Get-Item `$log).Length -gt 1MB) { Move-Item `$log "`$log.1" -Force }
+  Add-Content `$log "`$(Get-Date -Format s) subindo o WSL ($Distro)"
+  `$out = (& '$wsl' -d $Distro --exec /bin/sh -c 'exec sleep infinity' 2>&1 | Out-String) -replace "``0", ''
+  Add-Content `$log "`$(Get-Date -Format s) WSL saiu (codigo `$LASTEXITCODE) `$(`$out.Trim()); de novo em 30 s"
+  Start-Sleep -Seconds 30
+}
+"@ | Set-Content -Path $keepalive -Encoding UTF8
+Ok "vigia gravado em $keepalive"
+$ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$action = New-ScheduledTaskAction -Execute $ps `
+  -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$keepalive`""
 $boot = New-ScheduledTaskTrigger -AtStartup
 $boot.Delay = 'PT30S'
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
@@ -98,6 +119,7 @@ $state = (Get-ScheduledTask -TaskName $TaskName).State
 $docker = (& $wsl -d $Distro --exec sh -c 'systemctl is-active docker 2>/dev/null || echo inativo') -join ''
 Info "tarefa: estado=$state, último resultado=$($info.LastTaskResult) (267009 = rodando, é o esperado)"
 Info "docker no WSL: $docker"
+Info ("vigia: " + ((Get-Content (Join-Path $dir 'wsl-keepalive.log') -Tail 1 -ErrorAction SilentlyContinue) -join ''))
 if ($state -eq 'Running' -and $docker -eq 'active') {
   Ok 'pronto. Agora a prova: reinicie o PC, NÃO faça login, espere 3 min e abra o /api/health no celular (4G).'
 } else {

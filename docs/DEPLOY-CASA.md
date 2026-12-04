@@ -127,6 +127,10 @@ do Windows numa janela segura e:
   **"executar estando o usuário conectado ou não"** e o caminho absoluto `C:\Windows\System32\wsl.exe`.
   A versão anterior desta parte criava a tarefa sem isso garantido e ela falhava no boot (resultado 2):
   o WSL só subia quando alguém fazia login;
+- a tarefa roda um **vigia** (`C:\ProgramData\medcheckin\wsl-keepalive.ps1`) que sobe o WSL de novo em
+  30 s se ele parar. Em 04/12/2026 o Windows Update instalou uma versão nova do WSL às 03:06, o WSL
+  inteiro parou e a produção ficou fora até alguém abrir o Ubuntu. Cada subida fica em
+  `C:\ProgramData\medcheckin\wsl-keepalive.log`;
 - desliga suspensão, hibernação e inicialização rápida;
 - impede o Windows Update de reiniciar sozinho com usuário conectado e põe o horário ativo em 06:00–23:59;
 - dispara a tarefa e confere que o Docker do WSL respondeu (`OK pronto`).
