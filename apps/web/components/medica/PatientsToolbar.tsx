@@ -29,6 +29,10 @@ export function PatientsToolbar({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function go(next: { q?: string; status?: string; condition?: string }) {
+    // Enter (ou troca de status) navega na hora; a busca adiada de 300 ms que ficou pendente
+    // não pode disparar depois — senão, se a médica já clicou num paciente e a página dele
+    // ainda está carregando, o timer empurra de volta para a lista.
+    if (timer.current) clearTimeout(timer.current);
     const params = new URLSearchParams();
     const nq = next.q ?? text;
     const ns = next.status ?? status;
