@@ -11,6 +11,19 @@ const EXPIRE_AFTER_HOURS = 24;
  * Cria mesmo que o horário de hoje já tenha passado (o dispatcher envia atrasado, respeitando
  * quiet hours) — evita "pular o dia" se o processo estava fora do ar (v1 pulava).
  */
+/**
+ * Horário do check-in de HOJE (dia local do paciente) pelo plano do episódio, ou null se hoje não
+ * é dia de check-in. `row` traz do episódio `checkin_frequency`/`started_at` e do paciente
+ * `timezone`/`checkin_time`/`quiet_*`. Compartilhado com "Enviar check-in agora" (D42).
+ */
+export function todaySlotFor(row, now) {
+  const plan = planFromEpisode(row, row);
+  const localStart = toDT(now).setZone(plan.timezone).startOf('day');
+  // Próximo slot a partir do início do dia local: se cair hoje, é "o check-in de hoje".
+  const next = DateTime.fromISO(computeNextAttemptAt(localStart.toUTC(), plan), { zone: 'utc' });
+  return next.setZone(plan.timezone).hasSame(localStart, 'day') ? next.toJSDate() : null;
+}
+
 export async function planCheckins(db, now) {
   const nowDT = toDT(now);
   const rows = await db('episodes as e')
@@ -30,19 +43,15 @@ export async function planCheckins(db, now) {
 
   let created = 0;
   for (const r of rows) {
-    const plan = planFromEpisode(r, r);
-    const localStart = nowDT.setZone(plan.timezone).startOf('day');
-    // Próximo slot a partir do início do dia local: se cair hoje, é "o check-in de hoje".
-    const nextIso = computeNextAttemptAt(localStart.toUTC(), plan);
-    const next = DateTime.fromISO(nextIso, { zone: 'utc' });
-    if (!next.setZone(plan.timezone).hasSame(localStart, 'day')) continue;
+    const slot = todaySlotFor(r, nowDT);
+    if (!slot) continue;
 
     const inserted = await db('checkins')
       .insert({
         patient_id: r.patient_id,
         episode_id: r.episode_id,
-        scheduled_for: next.toJSDate(),
-        next_attempt_at: next.toJSDate(),
+        scheduled_for: slot,
+        next_attempt_at: slot,
         status: 'pending',
       })
       .onConflict(['patient_id', 'scheduled_for'])
