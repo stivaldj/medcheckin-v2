@@ -7,6 +7,7 @@ import { evaluateAllAlerts } from '../alerts/evaluate.js';
 import { dispatchAlertNotices } from '../alerts/notices.js';
 import { applyRetention } from '../lgpd/retention.js';
 import { logger } from '../logger.js';
+import { checkBackupFreshness } from '../backup/watch.js';
 
 const ALERTS_EVERY_MINUTES = 60;
 export const STATE_KEYS = {
@@ -38,11 +39,12 @@ export async function getSystemState(db) {
 /**
  * Um ciclo do scheduler, com o MESMO `now` em todas as fases. Idempotente.
  * Alertas no máx. 1×/h (relógio em `system_state`, sobrevive a reinícios); `force: true` força.
+ * `backupWatch` ({ mailer, to, alertHours }) liga a vigia do backup, no mesmo passo de 1×/h.
  */
 export async function runCycle(
   db,
   now,
-  { notifier, force = false, maxLateMin, mailer = null, appBaseUrl } = {},
+  { notifier, force = false, maxLateMin, mailer = null, appBaseUrl, backupWatch = null } = {},
 ) {
   if (!notifier) throw new Error('runCycle: notifier obrigatório (fail-closed).');
   const nowDT = toDT(now);
@@ -58,11 +60,21 @@ export async function runCycle(
   const pushTests = await dispatchPushTests(db, nowDT, { notifier });
 
   let alerts = null;
+  let backup = null;
   const lastRaw =
     cache[STATE_KEYS.lastAlerts] ?? (await getSystemState(db))[STATE_KEYS.lastAlerts] ?? null;
   const last = lastRaw ? toDT(new Date(lastRaw)) : null;
   if (force || !last || nowDT.diff(last, 'minutes').minutes >= ALERTS_EVERY_MINUTES) {
     alerts = await evaluateAllAlerts(db, nowDT);
+    if (backupWatch) {
+      // a vigia nunca derruba o ciclo (nem deixa os alertas de paciente rodarem todo minuto)
+      try {
+        backup = await checkBackupFreshness(db, nowDT, backupWatch);
+      } catch (err) {
+        logger.error('backup.watch_failed', { message: err?.message });
+        backup = { status: 'error', error: err?.message ?? String(err) };
+      }
+    }
     await setSystemState(db, STATE_KEYS.lastAlerts, nowDT.toISO());
   }
   // Aviso à médica a cada ciclo (não só de hora em hora): o alerta que esperou a janela abrir sai
@@ -100,6 +112,7 @@ export async function runCycle(
     push_tests: pushTests,
     alerts,
     alert_notices: alertNotices,
+    backup,
     retention,
   };
   logger.info('scheduler.cycle', summary);

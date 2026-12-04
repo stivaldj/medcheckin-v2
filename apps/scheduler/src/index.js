@@ -34,6 +34,21 @@ if (mailer && !appBaseUrl)
     reason: 'APP_BASE_URL ausente: link do e-mail sai relativo',
   });
 const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
+
+// Vigia do backup (BACKUP_WATCH=1 no compose de produção): e-mail para ALERT_EMAIL quando passar
+// BACKUP_ALERT_HOURS (36) sem backup bem-sucedido. Sem ALERT_EMAIL/SMTP, só registra no log.
+let backupWatch = null;
+if (process.env.BACKUP_WATCH === '1') {
+  const to = process.env.ALERT_EMAIL || null;
+  if (!to) logger.warn('backup.watch_no_recipient');
+  const hours = Number(process.env.BACKUP_ALERT_HOURS || 36);
+  backupWatch = {
+    mailer: to ? mailer : null, // o mesmo SMTP do aviso de alerta
+    to,
+    alertHours: Number.isFinite(hours) && hours > 0 ? hours : 36,
+    startedAt: new Date(), // carência de 2 h: o PC que volta de dias desligado ainda faz o catch-up
+  };
+}
 const once = process.argv.includes('--once');
 
 let running = false;
@@ -45,7 +60,12 @@ async function tick() {
   }
   running = true;
   try {
-    const summary = await runCycle(db, new Date(), { notifier, mailer, appBaseUrl });
+    const summary = await runCycle(db, new Date(), {
+      notifier,
+      mailer,
+      appBaseUrl,
+      backupWatch,
+    });
     return summary;
   } catch (err) {
     logger.error('scheduler.cycle_failed', { message: err?.message, name: err?.name });
@@ -77,6 +97,9 @@ logger.info('scheduler.up', {
   intervalMs,
   once,
   notifier: notifier.kind,
+  backupWatch: backupWatch
+    ? { to_set: Boolean(backupWatch.to), mailer: Boolean(backupWatch.mailer) }
+    : null,
   healthPort: health?.port ?? null,
 });
 const first = await tick();

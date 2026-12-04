@@ -187,6 +187,11 @@ Limite do Gmail: ~500 e-mails por dia. Para o piloto sobra.
      vencidos (o PC mantém `BACKUP_KEEP_DAYS`, padrão 14 dias).
 3. **`BACKUP_PASSPHRASE`**: gere uma frase longa e **guarde no gerenciador de senhas, fora do PC**.
    Os arquivos saem cifrados; sem essa frase o backup é inútil — inclusive para você.
+4. **PC desligado às 03:15 UTC não perde o dia**: ao subir, e depois de hora em hora, o container de
+   backup confere a pasta e, se o backup mais novo tiver mais de 20 h, faz um na hora. Com 36 h sem
+   backup bem-sucedido, o scheduler manda e-mail para `ALERT_EMAIL` (RUNBOOK, "Backup / restore").
+5. **Conferir no Mac**: na pasta, `shasum -a 256 -c medcheckin-<data>.dump.enc.sha256` → `OK`
+   (arquivos a partir de 04/12/2026; os anteriores trazem só o hash).
 
 ## Parte 7 — Arquivo `.env.prod`
 
@@ -248,7 +253,7 @@ No Ubuntu, dentro de `~/medcheckin`:
 
    ```bash
    grep -cE '<(conta|senha|chave|nome-da-rede|você|saída)' .env.prod   # tem que dar 0 (nenhum exemplo esquecido)
-   for k in APP_BASE_URL DOMAIN SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS EMAIL_FROM VAPID_SUBJECT TS_AUTHKEY TS_HOSTNAME BACKUP_HOST_DIR APP_VERSION; do grep -q "^$k=." .env.prod && echo "ok $k" || echo "FALTA $k"; done
+   for k in APP_BASE_URL DOMAIN SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS EMAIL_FROM VAPID_SUBJECT TS_AUTHKEY TS_HOSTNAME BACKUP_HOST_DIR APP_VERSION ALERT_EMAIL; do grep -q "^$k=." .env.prod && echo "ok $k" || echo "FALTA $k"; done
    ls -l .env.prod         # -rw------- (só você lê)
    ```
 

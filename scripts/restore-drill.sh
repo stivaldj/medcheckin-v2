@@ -11,7 +11,8 @@ FILE="${BACKUP_FILE:-$(ls -1t "$DIR"/medcheckin-*.dump.enc 2>/dev/null | head -1
 [ -n "$FILE" ] || { echo "RESTORE DRILL FAIL: nenhum backup em $DIR"; exit 2; }
 # 1) integridade do arquivo
 if [ -f "$FILE.sha256" ]; then
-  EXPECT="$(cat "$FILE.sha256")"; GOT="$(sha256sum "$FILE" | awk '{print $1}')"
+  # aceita os dois formatos: só o hash (antigo) ou "<hash>  <arquivo>" (sha256sum)
+  EXPECT="$(awk '{print $1; exit}' "$FILE.sha256")"; GOT="$(sha256sum "$FILE" | awk '{print $1}')"
   [ "$EXPECT" = "$GOT" ] || { echo "RESTORE DRILL FAIL: sha256 do arquivo não confere"; exit 3; }
 fi
 TMP="$(mktemp)"; trap 'rm -f "$TMP"; psql -d postgres -qAtc "drop database if exists $DRILL" >/dev/null 2>&1 || true' EXIT
