@@ -2,6 +2,7 @@ import {
   loadConfig,
   createDb,
   createWebPushNotifier,
+  createSmtpMailer,
   runCycle,
   logger,
   startHealthServer,
@@ -22,6 +23,12 @@ const notifier = createWebPushNotifier(
   },
   db,
 );
+// Aviso de alerta à médica por e-mail: sem SMTP o scheduler sobe assim mesmo (o alerta segue no
+// app), mas diz no log que o aviso está desligado.
+const mailer =
+  process.env.SMTP_HOST && process.env.EMAIL_FROM ? createSmtpMailer(process.env) : null;
+if (!mailer) logger.warn('alert_notice.disabled', { reason: 'SMTP_HOST/EMAIL_FROM ausentes' });
+const appBaseUrl = process.env.APP_BASE_URL || '';
 const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
 const once = process.argv.includes('--once');
 
@@ -34,7 +41,7 @@ async function tick() {
   }
   running = true;
   try {
-    const summary = await runCycle(db, new Date(), { notifier });
+    const summary = await runCycle(db, new Date(), { notifier, mailer, appBaseUrl });
     return summary;
   } catch (err) {
     logger.error('scheduler.cycle_failed', { message: err?.message, name: err?.name });

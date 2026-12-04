@@ -4,6 +4,7 @@ import { planCheckins, expireCheckins } from './planner.js';
 import { dispatchDueCheckins } from '../checkin/engine.js';
 import { dispatchDueRoutineAlarms } from './routineAlarms.js';
 import { evaluateAllAlerts } from '../alerts/evaluate.js';
+import { dispatchAlertNotices } from '../alerts/notices.js';
 import { applyRetention } from '../lgpd/retention.js';
 import { logger } from '../logger.js';
 
@@ -38,7 +39,11 @@ export async function getSystemState(db) {
  * Um ciclo do scheduler, com o MESMO `now` em todas as fases. Idempotente.
  * Alertas no máx. 1×/h (relógio em `system_state`, sobrevive a reinícios); `force: true` força.
  */
-export async function runCycle(db, now, { notifier, force = false, maxLateMin } = {}) {
+export async function runCycle(
+  db,
+  now,
+  { notifier, force = false, maxLateMin, mailer = null, appBaseUrl } = {},
+) {
   if (!notifier) throw new Error('runCycle: notifier obrigatório (fail-closed).');
   const nowDT = toDT(now);
   const started = Date.now();
@@ -60,6 +65,14 @@ export async function runCycle(db, now, { notifier, force = false, maxLateMin } 
     alerts = await evaluateAllAlerts(db, nowDT);
     await setSystemState(db, STATE_KEYS.lastAlerts, nowDT.toISO());
   }
+  // Aviso à médica a cada ciclo (não só de hora em hora): o alerta que esperou a janela abrir sai
+  // logo na abertura. Erro aqui não derruba o ciclo — o alerta continua no app.
+  const alertNotices = await dispatchAlertNotices(db, nowDT, { mailer, appBaseUrl }).catch(
+    (err) => {
+      logger.error('alert_notice.cycle_failed', { message: err?.message });
+      return { error: true };
+    },
+  );
   let retention = null;
   const lastRetRaw =
     cache[STATE_KEYS.lastRetention] ?? (await getSystemState(db))[STATE_KEYS.lastRetention] ?? null;
@@ -86,6 +99,7 @@ export async function runCycle(db, now, { notifier, force = false, maxLateMin } 
     alarms,
     push_tests: pushTests,
     alerts,
+    alert_notices: alertNotices,
     retention,
   };
   logger.info('scheduler.cycle', summary);

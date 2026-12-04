@@ -54,6 +54,10 @@ Mantém (sem identificação): respostas numéricas e de escolha, scores diário
 - **Backup**: o volume de anexos entra no backup diário como segunda parte (`uploads-*.tar.enc`), cifrada com a mesma frase; o restore drill confere que cada anexo do banco existe no tar.
 - **Pacientes importados** (status **Cadastrado**) vêm do sistema anterior da clínica (Versatilis), com cadastro, condições, datas de consulta e o PDF do prontuário. Não têm consentimento v2 e **não recebem nada**; a base legal é a continuidade do cuidado e a guarda do prontuário. O termo v2 é pedido em **Iniciar acompanhamento**, e só então o paciente passa a ativo. A importação registra `patients.import` na auditoria.
 
+## Aviso de alerta à médica — D40
+
+- O e-mail de aviso leva só a quantidade de alertas novos por gravidade e o link para o app. **Nunca** nome de paciente, título do alerta ou valor de resposta: o conteúdo clínico fica atrás do login. Mudança de configuração grava `alert_notices.update` na auditoria.
+
 ## Retenção automática (`applyRetention`, 1×/dia no scheduler)
 
 | Dado                                                     | Prazo                      | Motivo                        |
