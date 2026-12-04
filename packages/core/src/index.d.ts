@@ -1458,3 +1458,10 @@ export function executeImport(
   deps: { readPdf: (file: string) => Promise<Buffer | null> },
   now?: Instant,
 ): Promise<{ created: number; matched: number; attached: number; notes: number }>;
+
+export function sendCheckinNow(
+  db: Knex,
+  session: Session,
+  patientId: string,
+  now?: Instant,
+): Promise<{ checkinId: string; mode: 'antecipado' | 'novo' }>;

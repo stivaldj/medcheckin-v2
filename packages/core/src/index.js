@@ -87,6 +87,7 @@ export {
   removePatientCondition,
   listPatientConditions,
 } from './conditions/index.js';
+export { sendCheckinNow } from './checkin/sendNow.js';
 export { createNote, updateNote, deleteNote, listNotes, noteDay } from './notes/index.js';
 export { patientTimeline } from './patients/timeline.js';
 export {

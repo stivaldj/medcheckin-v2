@@ -8,6 +8,20 @@ export function PatientHeaderActions({ patientId, status }: { patientId: string;
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  async function sendNow() {
+    setBusy(true);
+    setError(null);
+    setSent(false);
+    try {
+      await api(`/api/patients/${patientId}/checkin-now`, { method: 'POST', json: {} });
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Erro');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function setStatus(next: 'active' | 'paused' | 'discharged') {
     if (
       next === 'discharged' &&
@@ -26,7 +40,12 @@ export function PatientHeaderActions({ patientId, status }: { patientId: string;
     }
   }
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {status === 'active' && (
+        <Button disabled={busy} onClick={sendNow} data-testid="checkin-now">
+          Enviar check-in agora
+        </Button>
+      )}
       {status === 'active' && (
         <Button variant="outline" disabled={busy} onClick={() => setStatus('paused')}>
           Pausar envios
@@ -42,7 +61,16 @@ export function PatientHeaderActions({ patientId, status }: { patientId: string;
           Dar alta
         </Button>
       )}
-      {error && <span className="text-sm text-destructive">{error}</span>}
+      {sent && (
+        <span className="text-sm text-muted-foreground" data-testid="checkin-now-ok">
+          Enviando: chega ao celular em até 1 minuto (fora do horário de silêncio).
+        </span>
+      )}
+      {error && (
+        <span className="text-sm text-destructive" data-testid="checkin-now-error">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
