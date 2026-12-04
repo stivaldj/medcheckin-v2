@@ -675,6 +675,8 @@ export interface RespondentRow {
   accepted_at: Date | string | null;
   consent_version: string | null;
   consent_at: Date | string | null;
+  /** D41: quando o respondente saiu do acompanhamento pelo app (revogou o consentimento). */
+  consent_revoked_at: Date | string | null;
   /** E9.3: o app abriu em modo instalado neste aparelho (primeira vez). */
   install_confirmed_at: Date | string | null;
   /** E9.3: a pessoa confirmou que um teste de aviso ENVIADO chegou. */
@@ -1458,3 +1460,9 @@ export function executeImport(
   deps: { readPdf: (file: string) => Promise<Buffer | null> },
   now?: Instant,
 ): Promise<{ created: number; matched: number; attached: number; notes: number }>;
+
+export function optOutRespondent(
+  db: Knex,
+  session: Session,
+  now?: Instant,
+): Promise<{ patientId: string; patientPaused: boolean }>;

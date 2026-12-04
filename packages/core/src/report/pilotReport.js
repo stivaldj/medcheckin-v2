@@ -114,7 +114,7 @@ export const PILOT_ABORT_RULES = Object.freeze([
   'Paciente ou responsável pedindo para sair e o acesso continuar funcionando.',
 ]);
 
-const CLINICAL_EXCLUDED = new Set(['no_response', 'delivery_failed']);
+const CLINICAL_EXCLUDED = new Set(['no_response', 'delivery_failed', 'opt_out']);
 const median = (arr) => {
   const a = arr.filter((x) => Number.isFinite(x)).sort((x, y) => x - y);
   if (!a.length) return null;
