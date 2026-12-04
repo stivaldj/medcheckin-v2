@@ -38,6 +38,13 @@ export {
 } from './alerts/actions.js';
 export { detectScoreRules, evaluateThreshold } from './alerts/rules.js';
 export {
+  dispatchAlertNotices,
+  getAlertNoticeSettings,
+  saveAlertNoticeSettings,
+  inNoticeWindow,
+  ALERT_NOTICE_DEFAULTS,
+} from './alerts/notices.js';
+export {
   computeDailyScore,
   normalizeToTen,
   computeTrend,

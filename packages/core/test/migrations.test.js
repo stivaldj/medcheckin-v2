@@ -225,4 +225,42 @@ describe('migrations — latest → seed → rollback total → latest', () => {
     ).rejects.toMatchObject({ code: '23514' });
     await db.migrate.up(migrationConfig);
   });
+  /** Spec 2026-12-04 — a 015 marca alertas existentes como já avisados (o deploy não despeja histórico). */
+  it('015: notified_at com backfill e alert_notice_settings; down desfaz', async () => {
+    await db.raw('drop schema public cascade; create schema public');
+    const [, pendentes] = await db.migrate.list(migrationConfig);
+    const idx = pendentes.findIndex((m) => m.file.startsWith('015_'));
+    for (let i = 0; i < idx; i += 1) await db.migrate.up(migrationConfig);
+    const [clinic] = await db('clinics').insert({ name: 'Clínica 015' }).returning('id');
+    const [user] = await db('users')
+      .insert({ clinic_id: clinic.id, role: 'doctor', email: 'dra-015@example.test', name: 'Dra.' })
+      .returning('id');
+    const [p] = await db('patients')
+      .insert({
+        clinic_id: clinic.id,
+        name: 'P',
+        name_key: 'p',
+        timezone: 'America/Cuiaba',
+        created_by: user.id,
+      })
+      .returning('id');
+    await db('alerts').insert({
+      patient_id: p.id,
+      code: 'side_effect',
+      severity: 'high',
+      title: 't',
+      status: 'open',
+      first_seen_at: new Date(),
+      last_seen_at: new Date(),
+    });
+
+    await db.migrate.up(migrationConfig);
+    expect((await db('alerts').first()).notified_at).not.toBeNull();
+    expect(await db.schema.hasTable('alert_notice_settings')).toBe(true);
+
+    await db.migrate.down(migrationConfig);
+    expect(await db.schema.hasTable('alert_notice_settings')).toBe(false);
+    expect(await db.schema.hasColumn('alerts', 'notified_at')).toBe(false);
+    await db.migrate.up(migrationConfig);
+  });
 });

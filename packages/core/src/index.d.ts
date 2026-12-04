@@ -263,6 +263,7 @@ export interface CycleSummary {
   };
   alarms: { due: number; sent: number; failed: number; duplicate: number; no_respondent: number };
   alerts: { patients: number; results: unknown[] } | null;
+  alert_notices: AlertNoticeResult;
   retention: {
     notifications: number;
     sessions: number;
@@ -274,8 +275,38 @@ export interface CycleSummary {
 export function runCycle(
   db: Knex,
   now: Instant,
-  opts: { notifier: Notifier; force?: boolean },
+  opts: {
+    notifier: Notifier;
+    force?: boolean;
+    mailer?: Mailer | null;
+    appBaseUrl?: string;
+  },
 ): Promise<CycleSummary>;
+
+export type AlertSeverity = 'critical' | 'high' | 'medium';
+export interface AlertNoticeSettings {
+  email_enabled: boolean;
+  severities: AlertSeverity[];
+  window_start: string;
+  window_end: string;
+}
+export type AlertNoticeResult =
+  | { skipped: 'no_mailer' }
+  | { clinics: number; alerts: number; emails: number; failed: number }
+  | { error: true };
+export const ALERT_NOTICE_DEFAULTS: Readonly<AlertNoticeSettings>;
+export function getAlertNoticeSettings(db: Knex, clinicId: string): Promise<AlertNoticeSettings>;
+export function saveAlertNoticeSettings(
+  db: Knex,
+  session: Session,
+  input: Partial<AlertNoticeSettings>,
+): Promise<AlertNoticeSettings>;
+export function inNoticeWindow(localDt: unknown, start: string, end: string): boolean;
+export function dispatchAlertNotices(
+  db: Knex,
+  now: Instant,
+  opts: { mailer?: Mailer | null; appBaseUrl?: string },
+): Promise<AlertNoticeResult>;
 
 export function evaluatePatientAlerts(
   db: Knex,

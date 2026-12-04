@@ -1,5 +1,11 @@
 import Link from 'next/link';
-import { getSystemState, STATE_KEYS, RETENTION_DEFAULTS } from '@medcheckin/core';
+import {
+  getSystemState,
+  getAlertNoticeSettings,
+  STATE_KEYS,
+  RETENTION_DEFAULTS,
+} from '@medcheckin/core';
+import { AlertNoticesCard } from '@/components/medica/AlertNoticesCard';
 import { getDb } from '@/lib/db';
 import { requireUserPage } from '@/lib/session';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,6 +59,7 @@ export default async function ConfiguracoesPage() {
     .groupBy('r.id');
   const subBy = Object.fromEntries(subs.map((s) => [String(s.respondent_id), Number(s.n)]));
   const state = await getSystemState(db);
+  const notices = await getAlertNoticeSettings(db, session.clinicId);
   const stale =
     !state[STATE_KEYS.lastCycle] ||
     Date.now() - new Date(String(state[STATE_KEYS.lastCycle])).getTime() > 10 * 60000;
@@ -139,6 +146,11 @@ export default async function ConfiguracoesPage() {
             </p>
           </CardContent>
         </Card>
+        <AlertNoticesCard
+          initial={notices}
+          timezone={clinic?.timezone ?? 'America/Cuiaba'}
+          smtp={process.env.MAIL_TRANSPORT === 'fake' || !!process.env.SMTP_HOST}
+        />
       </div>
       <Card data-testid="respondents-card">
         <CardHeader>

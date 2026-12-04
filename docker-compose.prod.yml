@@ -65,6 +65,14 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:?}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:?VAPID_PRIVATE_KEY obrigatório}
       VAPID_SUBJECT: '${VAPID_SUBJECT:?VAPID_SUBJECT obrigatório - mailto}'
+      # aviso de alerta à médica por e-mail (mesmo SMTP do link mágico)
+      APP_BASE_URL: '${APP_BASE_URL:-}'
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-0}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       SCHEDULER_INTERVAL_MS: ${SCHEDULER_INTERVAL_MS:-60000}
       SCHEDULER_PORT: '3001'
       LOG_LEVEL: ${LOG_LEVEL:-info}
