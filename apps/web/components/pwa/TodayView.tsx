@@ -329,6 +329,12 @@ export function TodayView() {
           )}
         </section>
       )}
+
+      <p className="pt-6 text-center text-xs text-muted-foreground">
+        <Link href="/p/sair" className="underline underline-offset-4" data-testid="opt-out-link">
+          Sair do acompanhamento
+        </Link>
+      </p>
     </div>
   );
 }
