@@ -114,18 +114,28 @@ Tudo daqui em diante roda **dentro do Ubuntu** (abra "Ubuntu" no menu Iniciar), 
 No Windows 10 o WSL não sobe sozinho com o PC e desliga quando nada o usa. Uma tarefa agendada o
 inicia no boot — **mesmo sem ninguém fazer login** — e o mantém vivo.
 
-PowerShell **como administrador** (troque `Ubuntu` pelo nome anotado na parte 2):
+PowerShell **como administrador** (troque `Ubuntu` pelo nome anotado na parte 2, se for outro):
 
 ```powershell
-$distro  = "Ubuntu"
-$acao    = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d $distro --exec /bin/sh -c 'sleep infinity'"
-$gatilho = New-ScheduledTaskTrigger -AtStartup
-$config  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-             -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
-$senha   = Read-Host "Senha do seu usuário do Windows"
-Register-ScheduledTask -TaskName "MedCheckin-WSL" -Action $acao -Trigger $gatilho -Settings $config `
-  -User "$env:USERDOMAIN\$env:USERNAME" -Password $senha -RunLevel Highest
+powershell -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<você>\medcheckin\scripts\windows\medcheckin-boot.ps1 -Distro Ubuntu
 ```
+
+O script ([`scripts/windows/medcheckin-boot.ps1`](../scripts/windows/medcheckin-boot.ps1)) pede a senha
+do Windows numa janela segura e:
+
+- recria a tarefa `MedCheckin-WSL` com gatilho **no boot e no login**, como o seu usuário, com
+  **"executar estando o usuário conectado ou não"** e o caminho absoluto `C:\Windows\System32\wsl.exe`.
+  A versão anterior desta parte criava a tarefa sem isso garantido e ela falhava no boot (resultado 2):
+  o WSL só subia quando alguém fazia login;
+- a tarefa roda um **vigia** (`C:\ProgramData\medcheckin\wsl-keepalive.ps1`) que sobe o WSL de novo em
+  30 s se ele parar. Em 04/12/2026 o Windows Update instalou uma versão nova do WSL às 03:06, o WSL
+  inteiro parou e a produção ficou fora até alguém abrir o Ubuntu. Cada subida fica em
+  `C:\ProgramData\medcheckin\wsl-keepalive.log`;
+- desliga suspensão, hibernação e inicialização rápida;
+- impede o Windows Update de reiniciar sozinho com usuário conectado e põe o horário ativo em 06:00–23:59;
+- dispara a tarefa e confere que o Docker do WSL respondeu (`OK pronto`).
+
+Pode rodar de novo à vontade (refaz tudo). Trocou a senha do Windows? Rode de novo.
 
 Os containers sobem sozinhos quando o Docker inicia (todos têm `restart: unless-stopped`).
 
@@ -134,7 +144,7 @@ Os containers sobem sozinhos quando o Docker inicia (todos têm `restart: unless
 Tem que responder `{"ok":true,...}`.
 
 **Se não responder:** algumas combinações de Windows 10 + WSL não iniciam o WSL antes do login. Plano B:
-edite a tarefa para o gatilho **"Ao fazer logon"** e ative o login automático do Windows
+a tarefa já tem também o gatilho **"Ao fazer logon"**; ative o login automático do Windows
 (`netplwiz` → desmarque "Os usuários devem digitar um nome de usuário e senha"). Com login automático,
 a criptografia do disco da parte 1 fica ainda mais importante.
 
