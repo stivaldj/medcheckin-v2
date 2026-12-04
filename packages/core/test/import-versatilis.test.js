@@ -262,7 +262,8 @@ describe('importação Versatilis', () => {
     const plan = {
       criar: [
         item('iso-1'),
-        item('iso-2', { name_key: null }), // viola NOT NULL: a transação dela desfaz tudo
+        // paciente é inserido e a nota estoura depois (data inválida): a transação desfaz o paciente
+        item('iso-2', { consultas: ['nao-e-data'] }),
         item('iso-3', { pdf: 'sumiu.pdf' }),
       ],
       casar: [],
@@ -295,6 +296,37 @@ describe('importação Versatilis', () => {
     await db('access_audit').whereIn('patient_id', isoIds).del();
     await db('clinical_notes').whereIn('patient_id', isoIds).del();
     await db('patients').whereIn('id', isoIds).del();
+  });
+
+  it('executeImport aborta (sem virar falha de linha) quando o erro é de infraestrutura', async () => {
+    const plan = {
+      criar: [
+        {
+          ref: 'infra-1',
+          name: 'Infra Um',
+          name_key: 'infra um',
+          birth_date: null,
+          phone: null,
+          conditions: [],
+          consultas: [],
+          pdf: 'x.pdf',
+        },
+      ],
+      casar: [],
+      colidir: [],
+      pdfSemPaciente: [],
+      pacienteSemPdf: [],
+      ignoradas: [],
+    };
+    const readPdf = async () => {
+      throw Object.assign(new Error('ENOSPC: disco cheio'), { code: 'ENOSPC' });
+    };
+    const err = await executeImport(db, session, plan, { readPdf }, NOW).catch((e) => e);
+    expect(err.message).toMatch(/ENOSPC/);
+    expect(err.importParcial).toMatchObject({ created: 1, falhas: [] });
+    const ids = await db('patients').where({ external_ref: 'infra-1' }).pluck('id');
+    await db('access_audit').whereIn('patient_id', ids).del();
+    await db('patients').whereIn('id', ids).del();
   });
 
   it('executeImport grava registered + condições + notas + anexo + respondente; casa sem duplicar; é idempotente', async () => {

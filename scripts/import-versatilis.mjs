@@ -104,7 +104,27 @@ try {
   } else if (gravar) {
     const t0 = Date.now();
     const readPdf = async (f) => readFile(path.join(args.pdfs, f)).catch(() => null);
-    const r = await executeImport(db, session, plan, { readPdf }, new Date());
+    let r;
+    try {
+      r = await executeImport(db, session, plan, { readPdf }, new Date());
+    } catch (err) {
+      // Lote abortado por erro de infraestrutura: o que já foi gravado fica (idempotente) e o
+      // relatório diz até onde foi, para rodar de novo depois de resolver a causa.
+      const p = err?.importParcial;
+      linhas.push(
+        '',
+        `## ABORTADO — ${String(err?.message || err).slice(0, 200)}`,
+        ...(p
+          ? [
+              `- já gravado antes do erro: ${p.created} criados, ${p.matched} casados, ${p.attached} anexos, ${p.notes} notas`,
+              `- falhas de linha até ali: ${p.falhas.length}`,
+            ]
+          : []),
+        '- Resolva a causa e rode de novo com --gravar: não duplica.',
+      );
+      await writeFile(path.join(saida, `import-resultado-${stamp}.md`), linhas.join('\n') + '\n');
+      throw err;
+    }
     linhas.push(
       '',
       '## Gravado',

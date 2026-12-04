@@ -171,6 +171,13 @@ export function planImport({ rows, mapa, pdfFiles = [], existing = [] }) {
  * D39: recusa gravar se `plan.colidir` não está vazio — defesa em profundidade além da UI, que já
  * deveria ter bloqueado o botão de executar com colisões pendentes.
  */
+/** Erro do dado da linha (corrigível no CSV), não da infraestrutura. Postgres 22xxx/23xxx. */
+function isDataError(err) {
+  if (err instanceof ValidationError || err instanceof AuthError) return true;
+  if (err?.importLinha) return true;
+  return typeof err?.code === 'string' && /^2[23][0-9A-Z]{3}$/.test(err.code);
+}
+
 export async function executeImport(db, session, plan, { readPdf }, now) {
   requireDoctor(session);
   if (plan.colidir.length)
@@ -181,9 +188,16 @@ export async function executeImport(db, session, plan, { readPdf }, now) {
   const nowJs = toDT(now).toJSDate();
   const out = { created: 0, matched: 0, attached: 0, notes: 0, falhas: [] };
   // Erro isolado por linha: uma linha ruim vira item em `falhas` e o lote segue. A transação por
-  // paciente garante que a linha que falhou não deixa nada pela metade; rodar de novo (idempotente)
-  // retoma só o que faltou.
+  // paciente desfaz paciente, respondente, vínculos e notas da linha que falhou; só as condições
+  // criadas antes dela ficam no catálogo (entrada de catálogo, reaproveitada no rerun). Rodar de
+  // novo (idempotente) retoma só o que faltou.
+  // Erro de infraestrutura (banco fora, disco cheio) não é da linha: aborta o lote em vez de
+  // transformar cada linha restante numa "falha" igual. O parcial vai junto no erro.
   const falhou = (item, etapa, err) => {
+    if (!isDataError(err)) {
+      err.importParcial = out;
+      throw err;
+    }
     const motivo = String(err?.message || err).slice(0, 200);
     out.falhas.push({ ref: item.ref, name: item.name, etapa, motivo });
     logger.warn('import.item_failed', { ref: item.ref, etapa, code: err?.code ?? null });
@@ -192,12 +206,17 @@ export async function executeImport(db, session, plan, { readPdf }, now) {
   for (const item of [...plan.casar, ...plan.criar]) {
     let patientId;
     const counts = { created: 0, matched: 0, notes: 0 };
+    const conditionIds = [];
     try {
-      const conditionIds = [];
       for (const name of item.conditions) {
         const { condition } = await findOrCreateCondition(db, session, { name });
         if (!conditionIds.includes(condition.id)) conditionIds.push(condition.id);
       }
+    } catch (err) {
+      falhou(item, 'condicao', err);
+      continue;
+    }
+    try {
       patientId = await db.transaction(async (trx) => {
         let id = item.existingId ?? null;
         if (id) {
@@ -306,7 +325,11 @@ export async function executeImport(db, session, plan, { readPdf }, now) {
           const after = await db('attachments').where({ patient_id: patientId }).count().first();
           if (Number(after.count) > Number(before.count)) out.attached += 1;
         } else {
-          falhou(item, 'anexo', new Error(`não consegui ler ${item.pdf}`));
+          falhou(
+            item,
+            'anexo',
+            Object.assign(new Error(`não consegui ler ${item.pdf}`), { importLinha: true }),
+          );
         }
       } catch (err) {
         falhou(item, 'anexo', err);
