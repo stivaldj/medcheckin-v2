@@ -69,6 +69,16 @@ services:
       SCHEDULER_PORT: '3001'
       LOG_LEVEL: ${LOG_LEVEL:-info}
       UPLOADS_DIR: /data/uploads
+      # Vigia do backup: e-mail para ALERT_EMAIL com 36 h sem backup bem-sucedido (docs/RUNBOOK.md).
+      BACKUP_WATCH: '1'
+      BACKUP_ALERT_HOURS: ${BACKUP_ALERT_HOURS:-36}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-0}
+      EMAIL_FROM: ${EMAIL_FROM:-}
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -101,6 +111,8 @@ services:
       BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE obrigatório}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       BACKUP_CRON: ${BACKUP_CRON:-15 3 * * *}
+      # catch-up: ao subir e de hora em hora, se o backup mais novo passar disso, roda um agora
+      BACKUP_CATCHUP_HOURS: ${BACKUP_CATCHUP_HOURS:-20}
       # Off-site: nome de um remoto do rclone (ex.: `b2:medcheckin-backups`). Vazio = só no volume.
       BACKUP_RCLONE_REMOTE: ${BACKUP_RCLONE_REMOTE:-}
       UPLOADS_DIR: /data/uploads
@@ -108,6 +120,7 @@ services:
       # config do rclone (`rclone config` gera rclone.conf) — só é lida se BACKUP_RCLONE_REMOTE estiver definido
       - ${RCLONE_CONFIG_DIR:-./deploy/rclone}:/root/.config/rclone:ro
       - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
+      - ./scripts/backup-guard.sh:/usr/local/bin/backup-guard.sh:ro
       - ./scripts/restore-drill.sh:/usr/local/bin/restore-drill.sh:ro
       - backups:/backups
       - uploads:/data/uploads:ro
@@ -115,8 +128,12 @@ services:
       - /bin/sh
       - -c
       - |
-        apk add --no-cache openssl rclone >/dev/null
-        echo "$$BACKUP_CRON /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1" > /etc/crontabs/root
+        # no boot do PC o DNS pode demorar: tenta o apk por até 5 min em vez de seguir sem openssl
+        for i in $$(seq 1 30); do apk add --no-cache openssl rclone >/dev/null 2>&1 && break; echo '{"msg":"backup.apk_retry"}'; sleep 10; done
+        G=/usr/local/bin/backup-guard.sh
+        printf '%s\n' "$$BACKUP_CRON sh $$G --force >> /proc/1/fd/1 2>&1" "17 * * * * sh $$G >> /proc/1/fd/1 2>&1" > /etc/crontabs/root
+        # catch-up ao subir (o PC pode ter ficado desligado às 03:15)
+        (sleep 60; sh $$G >> /proc/1/fd/1 2>&1) &
         exec crond -f -l 8
     depends_on:
       db: { condition: service_healthy }

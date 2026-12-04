@@ -19,6 +19,7 @@ export {
   ADHERENCE_QUESTION_KEY,
 } from './routine/index.js';
 export { runCycle } from './scheduler/cycle.js';
+export { checkBackupFreshness, BACKUP_KEYS } from './backup/watch.js';
 export {
   dispatchDueCheckins,
   recordAnswer,

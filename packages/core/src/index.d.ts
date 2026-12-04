@@ -263,6 +263,7 @@ export interface CycleSummary {
   };
   alarms: { due: number; sent: number; failed: number; duplicate: number; no_respondent: number };
   alerts: { patients: number; results: unknown[] } | null;
+  backup: BackupWatchResult | null;
   retention: {
     notifications: number;
     sessions: number;
@@ -274,8 +275,34 @@ export interface CycleSummary {
 export function runCycle(
   db: Knex,
   now: Instant,
-  opts: { notifier: Notifier; force?: boolean },
+  opts: {
+    notifier: Notifier;
+    force?: boolean;
+    maxLateMin?: number;
+    backupWatch?: BackupWatchOptions | null;
+  },
 ): Promise<CycleSummary>;
+
+/* ---- vigia do backup ---------------------------------------------------- */
+export interface BackupWatchOptions {
+  mailer?: Mailer | null;
+  to?: string | null;
+  alertHours?: number;
+  repeatHours?: number;
+}
+export interface BackupWatchResult {
+  status: 'ok' | 'stale' | 'starting';
+  hours: number;
+  alerted: boolean;
+  reason?: 'no_recipient' | 'already_alerted';
+  error?: string;
+}
+export const BACKUP_KEYS: { lastOk: string; watchSince: string; alertSentAt: string };
+export function checkBackupFreshness(
+  db: Knex,
+  now: Instant,
+  opts?: BackupWatchOptions,
+): Promise<BackupWatchResult>;
 
 export function evaluatePatientAlerts(
   db: Knex,

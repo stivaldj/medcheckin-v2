@@ -6,6 +6,7 @@ import { dispatchDueRoutineAlarms } from './routineAlarms.js';
 import { evaluateAllAlerts } from '../alerts/evaluate.js';
 import { applyRetention } from '../lgpd/retention.js';
 import { logger } from '../logger.js';
+import { checkBackupFreshness } from '../backup/watch.js';
 
 const ALERTS_EVERY_MINUTES = 60;
 export const STATE_KEYS = {
@@ -37,8 +38,13 @@ export async function getSystemState(db) {
 /**
  * Um ciclo do scheduler, com o MESMO `now` em todas as fases. Idempotente.
  * Alertas no máx. 1×/h (relógio em `system_state`, sobrevive a reinícios); `force: true` força.
+ * `backupWatch` ({ mailer, to, alertHours }) liga a vigia do backup, no mesmo passo de 1×/h.
  */
-export async function runCycle(db, now, { notifier, force = false, maxLateMin } = {}) {
+export async function runCycle(
+  db,
+  now,
+  { notifier, force = false, maxLateMin, backupWatch = null } = {},
+) {
   if (!notifier) throw new Error('runCycle: notifier obrigatório (fail-closed).');
   const nowDT = toDT(now);
   const started = Date.now();
@@ -53,11 +59,13 @@ export async function runCycle(db, now, { notifier, force = false, maxLateMin } 
   const pushTests = await dispatchPushTests(db, nowDT, { notifier });
 
   let alerts = null;
+  let backup = null;
   const lastRaw =
     cache[STATE_KEYS.lastAlerts] ?? (await getSystemState(db))[STATE_KEYS.lastAlerts] ?? null;
   const last = lastRaw ? toDT(new Date(lastRaw)) : null;
   if (force || !last || nowDT.diff(last, 'minutes').minutes >= ALERTS_EVERY_MINUTES) {
     alerts = await evaluateAllAlerts(db, nowDT);
+    if (backupWatch) backup = await checkBackupFreshness(db, nowDT, backupWatch);
     await setSystemState(db, STATE_KEYS.lastAlerts, nowDT.toISO());
   }
   let retention = null;
@@ -86,6 +94,7 @@ export async function runCycle(db, now, { notifier, force = false, maxLateMin } 
     alarms,
     push_tests: pushTests,
     alerts,
+    backup,
     retention,
   };
   logger.info('scheduler.cycle', summary);

@@ -5,6 +5,7 @@ import {
   runCycle,
   logger,
   startHealthServer,
+  createSmtpMailer,
 } from '@medcheckin/core';
 
 /**
@@ -23,6 +24,22 @@ const notifier = createWebPushNotifier(
   db,
 );
 const intervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 60_000);
+
+// Vigia do backup (BACKUP_WATCH=1 no compose de produção): e-mail para ALERT_EMAIL quando passar
+// BACKUP_ALERT_HOURS (36) sem backup bem-sucedido. Sem ALERT_EMAIL/SMTP, só registra no log.
+let backupWatch = null;
+if (process.env.BACKUP_WATCH === '1') {
+  const to = process.env.ALERT_EMAIL || null;
+  let mailer = null;
+  if (to) {
+    try {
+      mailer = createSmtpMailer(process.env);
+    } catch (err) {
+      logger.error('backup.watch_no_smtp', { message: err?.message });
+    }
+  } else logger.warn('backup.watch_no_recipient');
+  backupWatch = { mailer, to, alertHours: Number(process.env.BACKUP_ALERT_HOURS || 36) };
+}
 const once = process.argv.includes('--once');
 
 let running = false;
@@ -34,7 +51,7 @@ async function tick() {
   }
   running = true;
   try {
-    const summary = await runCycle(db, new Date(), { notifier });
+    const summary = await runCycle(db, new Date(), { notifier, backupWatch });
     return summary;
   } catch (err) {
     logger.error('scheduler.cycle_failed', { message: err?.message, name: err?.name });
@@ -66,6 +83,9 @@ logger.info('scheduler.up', {
   intervalMs,
   once,
   notifier: notifier.kind,
+  backupWatch: backupWatch
+    ? { to_set: Boolean(backupWatch.to), mailer: Boolean(backupWatch.mailer) }
+    : null,
   healthPort: health?.port ?? null,
 });
 const first = await tick();
