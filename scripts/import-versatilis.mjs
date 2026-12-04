@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Importa o cadastro do Versatilis (D39): ENSAIO por padrão (relatório, nada gravado); --gravar executa.
 // Uso: node --env-file=.env scripts/import-versatilis.mjs --cadastro arquivo.csv --pdfs pasta/ --mapa mapa.json --clinica medica@clinica.com [--gravar] [--saida pasta/]
-// Sai com 0 (ok), 2 (colisões pendentes) ou 3 (erro de uso).
+// Sai com 0 (ok), 2 (colisões pendentes), 3 (erro de uso) ou 4 (gravou, mas alguma linha falhou).
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDb, loadConfig, parseCsv, planImport, executeImport } from '@medcheckin/core';
@@ -104,7 +104,27 @@ try {
   } else if (gravar) {
     const t0 = Date.now();
     const readPdf = async (f) => readFile(path.join(args.pdfs, f)).catch(() => null);
-    const r = await executeImport(db, session, plan, { readPdf }, new Date());
+    let r;
+    try {
+      r = await executeImport(db, session, plan, { readPdf }, new Date());
+    } catch (err) {
+      // Lote abortado por erro de infraestrutura: o que já foi gravado fica (idempotente) e o
+      // relatório diz até onde foi, para rodar de novo depois de resolver a causa.
+      const p = err?.importParcial;
+      linhas.push(
+        '',
+        `## ABORTADO — ${String(err?.message || err).slice(0, 200)}`,
+        ...(p
+          ? [
+              `- já gravado antes do erro: ${p.created} criados, ${p.matched} casados, ${p.attached} anexos, ${p.notes} notas`,
+              `- falhas de linha até ali: ${p.falhas.length}`,
+            ]
+          : []),
+        '- Resolva a causa e rode de novo com --gravar: não duplica.',
+      );
+      await writeFile(path.join(saida, `import-resultado-${stamp}.md`), linhas.join('\n') + '\n');
+      throw err;
+    }
     linhas.push(
       '',
       '## Gravado',
@@ -112,11 +132,18 @@ try {
       `- casados: ${r.matched}`,
       `- anexos: ${r.attached}`,
       `- notas de consulta: ${r.notes}`,
+      `- falhas: ${r.falhas.length}`,
       `- tempo: ${Math.round((Date.now() - t0) / 1000)} s`,
+      '',
+      '## Falhas (o resto do lote foi gravado; corrija e rode de novo — não duplica)',
+      ...(r.falhas.length
+        ? r.falhas.map((f) => `- ref ${f.ref} · ${f.name} · ${f.etapa} — ${f.motivo}`)
+        : ['- nenhuma']),
     );
+    if (r.falhas.length) exitCode = 4;
     await writeFile(path.join(saida, `import-resultado-${stamp}.md`), linhas.join('\n') + '\n');
     console.log(
-      `gravado: ${r.created} criados, ${r.matched} casados, ${r.attached} anexos, ${r.notes} notas.`,
+      `gravado: ${r.created} criados, ${r.matched} casados, ${r.attached} anexos, ${r.notes} notas, ${r.falhas.length} falha(s).`,
     );
   } else {
     await writeFile(path.join(saida, `import-ensaio-${stamp}.md`), linhas.join('\n') + '\n');

@@ -7,6 +7,7 @@ import { catalogNameKey } from '../catalog/nameKey.js';
 import { findOrCreateCondition } from '../conditions/index.js';
 import { storeAttachment } from '../attachments/index.js';
 import { noteDay } from '../notes/index.js';
+import { logger } from '../logger.js';
 
 const SOURCE = 'versatilis';
 
@@ -170,6 +171,13 @@ export function planImport({ rows, mapa, pdfFiles = [], existing = [] }) {
  * D39: recusa gravar se `plan.colidir` não está vazio — defesa em profundidade além da UI, que já
  * deveria ter bloqueado o botão de executar com colisões pendentes.
  */
+/** Erro do dado da linha (corrigível no CSV), não da infraestrutura. Postgres 22xxx/23xxx. */
+function isDataError(err) {
+  if (err instanceof ValidationError || err instanceof AuthError) return true;
+  if (err?.importLinha) return true;
+  return typeof err?.code === 'string' && /^2[23][0-9A-Z]{3}$/.test(err.code);
+}
+
 export async function executeImport(db, session, plan, { readPdf }, now) {
   requireDoctor(session);
   if (plan.colidir.length)
@@ -178,112 +186,153 @@ export async function executeImport(db, session, plan, { readPdf }, now) {
       'colidir',
     );
   const nowJs = toDT(now).toJSDate();
-  const out = { created: 0, matched: 0, attached: 0, notes: 0 };
+  const out = { created: 0, matched: 0, attached: 0, notes: 0, falhas: [] };
+  // Erro isolado por linha: uma linha ruim vira item em `falhas` e o lote segue. A transação por
+  // paciente desfaz paciente, respondente, vínculos e notas da linha que falhou; só as condições
+  // criadas antes dela ficam no catálogo (entrada de catálogo, reaproveitada no rerun). Rodar de
+  // novo (idempotente) retoma só o que faltou.
+  // Erro de infraestrutura (banco fora, disco cheio) não é da linha: aborta o lote em vez de
+  // transformar cada linha restante numa "falha" igual. O parcial vai junto no erro.
+  const falhou = (item, etapa, err) => {
+    if (!isDataError(err)) {
+      err.importParcial = out;
+      throw err;
+    }
+    const motivo = String(err?.message || err).slice(0, 200);
+    out.falhas.push({ ref: item.ref, name: item.name, etapa, motivo });
+    logger.warn('import.item_failed', { ref: item.ref, etapa, code: err?.code ?? null });
+  };
 
   for (const item of [...plan.casar, ...plan.criar]) {
+    let patientId;
+    const counts = { created: 0, matched: 0, notes: 0 };
     const conditionIds = [];
-    for (const name of item.conditions) {
-      const { condition } = await findOrCreateCondition(db, session, { name });
-      if (!conditionIds.includes(condition.id)) conditionIds.push(condition.id);
+    try {
+      for (const name of item.conditions) {
+        const { condition } = await findOrCreateCondition(db, session, { name });
+        if (!conditionIds.includes(condition.id)) conditionIds.push(condition.id);
+      }
+    } catch (err) {
+      falhou(item, 'condicao', err);
+      continue;
     }
-    const patientId = await db.transaction(async (trx) => {
-      let id = item.existingId ?? null;
-      if (id) {
-        // Escopo de clínica no where: `existingId` vem do plano (calculado a partir de
-        // `existing`, já filtrado por clínica), mas o update tem que reafirmar isso — nunca
-        // confiar só no id vindo de fora da transação de escrita.
-        const updated = await trx('patients')
-          .where({ id, clinic_id: session.clinicId })
-          .update({
-            external_source: SOURCE,
-            external_ref: item.ref,
-            imported_at: trx.raw('coalesce(imported_at, ?)', [nowJs]),
-            birth_date: trx.raw('coalesce(birth_date, ?)', [item.birth_date]),
-            updated_at: trx.fn.now(),
-          })
-          .returning('id');
-        if (!updated.length)
-          throw new AuthError('not_found', 'Paciente não encontrado na clínica.');
-        out.matched += 1;
-      } else {
-        const [p] = await trx('patients')
-          .insert({
-            clinic_id: session.clinicId,
-            name: item.name,
-            name_key: item.name_key,
-            birth_date: item.birth_date,
-            timezone: 'America/Cuiaba',
-            status: 'registered',
-            external_source: SOURCE,
-            external_ref: item.ref,
-            imported_at: nowJs,
-            created_by: session.userId,
-          })
-          .returning('id');
-        id = p.id;
-        out.created += 1;
-        // Registrada, não some — se veio telefone, cadastra o respondente "paciente" para que
-        // ela já possa responder quando a médica ativar o acompanhamento (status continua
-        // `registered`; nada é enviado até lá).
-        if (item.phone) {
-          await trx('respondents').insert({
-            patient_id: id,
-            kind: 'patient',
-            name: item.name,
-            phone: item.phone,
-            can_answer: true,
-            receives_alarms: true,
-            invite_token: newToken(),
-          });
+    try {
+      patientId = await db.transaction(async (trx) => {
+        let id = item.existingId ?? null;
+        if (id) {
+          // Escopo de clínica no where: `existingId` vem do plano (calculado a partir de
+          // `existing`, já filtrado por clínica), mas o update tem que reafirmar isso — nunca
+          // confiar só no id vindo de fora da transação de escrita.
+          const updated = await trx('patients')
+            .where({ id, clinic_id: session.clinicId })
+            .update({
+              external_source: SOURCE,
+              external_ref: item.ref,
+              imported_at: trx.raw('coalesce(imported_at, ?)', [nowJs]),
+              birth_date: trx.raw('coalesce(birth_date, ?)', [item.birth_date]),
+              updated_at: trx.fn.now(),
+            })
+            .returning('id');
+          if (!updated.length)
+            throw new AuthError('not_found', 'Paciente não encontrado na clínica.');
+          counts.matched += 1;
+        } else {
+          const [p] = await trx('patients')
+            .insert({
+              clinic_id: session.clinicId,
+              name: item.name,
+              name_key: item.name_key,
+              birth_date: item.birth_date,
+              timezone: 'America/Cuiaba',
+              status: 'registered',
+              external_source: SOURCE,
+              external_ref: item.ref,
+              imported_at: nowJs,
+              created_by: session.userId,
+            })
+            .returning('id');
+          id = p.id;
+          counts.created += 1;
+          // Registrada, não some — se veio telefone, cadastra o respondente "paciente" para que
+          // ela já possa responder quando a médica ativar o acompanhamento (status continua
+          // `registered`; nada é enviado até lá).
+          if (item.phone) {
+            await trx('respondents').insert({
+              patient_id: id,
+              kind: 'patient',
+              name: item.name,
+              phone: item.phone,
+              can_answer: true,
+              receives_alarms: true,
+              invite_token: newToken(),
+            });
+          }
         }
-      }
-      if (conditionIds.length)
-        await trx('patient_conditions')
-          .insert(conditionIds.map((condition_id) => ({ patient_id: id, condition_id })))
-          .onConflict(['patient_id', 'condition_id'])
-          .ignore();
-      for (const day of item.consultas) {
-        const ref = `${item.ref}:${day}`;
-        const exists = await trx('clinical_notes')
-          .where({ patient_id: id, kind: 'importada' })
-          .whereRaw("source->>'system' = ? and source->>'ref' = ?", [SOURCE, ref])
-          .first();
-        if (exists) continue;
-        await trx('clinical_notes').insert({
-          patient_id: id,
-          kind: 'importada',
-          occurred_at: day,
-          body: 'Consulta registrada no Versatilis',
-          source: JSON.stringify({ system: SOURCE, ref }),
-          created_by: session.userId,
-        });
-        out.notes += 1;
-      }
-      await logAccess(
-        trx,
-        {
-          session,
-          patientId: id,
-          route: 'patients.import',
-          action: item.existingId ? 'update' : 'create',
-        },
-        now,
-      );
-      return id;
-    });
-    if (item.pdf) {
-      const buf = await readPdf(item.pdf);
-      if (buf) {
-        const before = await db('attachments').where({ patient_id: patientId }).count().first();
-        await storeAttachment(
-          db,
-          session,
-          patientId,
-          { buffer: buf, originalName: item.pdf, mime: 'application/pdf', source: 'import' },
+        if (conditionIds.length)
+          await trx('patient_conditions')
+            .insert(conditionIds.map((condition_id) => ({ patient_id: id, condition_id })))
+            .onConflict(['patient_id', 'condition_id'])
+            .ignore();
+        for (const day of item.consultas) {
+          const ref = `${item.ref}:${day}`;
+          const exists = await trx('clinical_notes')
+            .where({ patient_id: id, kind: 'importada' })
+            .whereRaw("source->>'system' = ? and source->>'ref' = ?", [SOURCE, ref])
+            .first();
+          if (exists) continue;
+          await trx('clinical_notes').insert({
+            patient_id: id,
+            kind: 'importada',
+            occurred_at: day,
+            body: 'Consulta registrada no Versatilis',
+            source: JSON.stringify({ system: SOURCE, ref }),
+            created_by: session.userId,
+          });
+          counts.notes += 1;
+        }
+        await logAccess(
+          trx,
+          {
+            session,
+            patientId: id,
+            route: 'patients.import',
+            action: item.existingId ? 'update' : 'create',
+          },
           now,
         );
-        const after = await db('attachments').where({ patient_id: patientId }).count().first();
-        if (Number(after.count) > Number(before.count)) out.attached += 1;
+        return id;
+      });
+    } catch (err) {
+      falhou(item, 'paciente', err);
+      continue;
+    }
+    // só conta depois do commit: transação desfeita não infla o relatório
+    out.created += counts.created;
+    out.matched += counts.matched;
+    out.notes += counts.notes;
+    if (item.pdf) {
+      try {
+        const buf = await readPdf(item.pdf);
+        if (buf) {
+          const before = await db('attachments').where({ patient_id: patientId }).count().first();
+          await storeAttachment(
+            db,
+            session,
+            patientId,
+            { buffer: buf, originalName: item.pdf, mime: 'application/pdf', source: 'import' },
+            now,
+          );
+          const after = await db('attachments').where({ patient_id: patientId }).count().first();
+          if (Number(after.count) > Number(before.count)) out.attached += 1;
+        } else {
+          falhou(
+            item,
+            'anexo',
+            Object.assign(new Error(`não consegui ler ${item.pdf}`), { importLinha: true }),
+          );
+        }
+      } catch (err) {
+        falhou(item, 'anexo', err);
       }
     }
   }
