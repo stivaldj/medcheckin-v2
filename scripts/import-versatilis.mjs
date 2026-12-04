@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Importa o cadastro do Versatilis (D39): ENSAIO por padrão (relatório, nada gravado); --gravar executa.
 // Uso: node --env-file=.env scripts/import-versatilis.mjs --cadastro arquivo.csv --pdfs pasta/ --mapa mapa.json --clinica medica@clinica.com [--gravar] [--saida pasta/]
-// Sai com 0 (ok), 2 (colisões pendentes) ou 3 (erro de uso).
+// Sai com 0 (ok), 2 (colisões pendentes), 3 (erro de uso) ou 4 (gravou, mas alguma linha falhou).
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDb, loadConfig, parseCsv, planImport, executeImport } from '@medcheckin/core';
@@ -112,11 +112,18 @@ try {
       `- casados: ${r.matched}`,
       `- anexos: ${r.attached}`,
       `- notas de consulta: ${r.notes}`,
+      `- falhas: ${r.falhas.length}`,
       `- tempo: ${Math.round((Date.now() - t0) / 1000)} s`,
+      '',
+      '## Falhas (o resto do lote foi gravado; corrija e rode de novo — não duplica)',
+      ...(r.falhas.length
+        ? r.falhas.map((f) => `- ref ${f.ref} · ${f.name} · ${f.etapa} — ${f.motivo}`)
+        : ['- nenhuma']),
     );
+    if (r.falhas.length) exitCode = 4;
     await writeFile(path.join(saida, `import-resultado-${stamp}.md`), linhas.join('\n') + '\n');
     console.log(
-      `gravado: ${r.created} criados, ${r.matched} casados, ${r.attached} anexos, ${r.notes} notas.`,
+      `gravado: ${r.created} criados, ${r.matched} casados, ${r.attached} anexos, ${r.notes} notas, ${r.falhas.length} falha(s).`,
     );
   } else {
     await writeFile(path.join(saida, `import-ensaio-${stamp}.md`), linhas.join('\n') + '\n');

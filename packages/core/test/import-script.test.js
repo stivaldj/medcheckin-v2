@@ -89,6 +89,10 @@ describe('scripts/import-versatilis.mjs', () => {
       Number((await db('patients').where({ status: 'registered' }).count().first()).count),
     ).toBe(3);
     const files = await readdir(dir);
-    expect(files.some((f) => f.startsWith('import-resultado-'))).toBe(true);
+    const resultado = files.find((f) => f.startsWith('import-resultado-'));
+    expect(resultado).toBeTruthy();
+    const md = await readFile(path.join(dir, resultado), 'utf8');
+    expect(md).toMatch(/## Falhas[^\n]*\n- nenhuma/);
+    expect(ok.stdout).toMatch(/0 falha/);
   });
 });

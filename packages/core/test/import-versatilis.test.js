@@ -229,9 +229,15 @@ describe('importação Versatilis', () => {
       .where({ route: 'patients.import' })
       .count()
       .first();
-    await expect(
-      executeImport(db, session, plan, { readPdf: async () => null }, NOW),
-    ).rejects.toMatchObject({ code: 'not_found' });
+    const r = await executeImport(db, session, plan, { readPdf: async () => null }, NOW);
+    expect(r.falhas).toEqual([
+      expect.objectContaining({
+        ref: 'x1',
+        etapa: 'paciente',
+        motivo: expect.stringMatching(/não encontrado/),
+      }),
+    ]);
+    expect(r).toMatchObject({ matched: 0, created: 0 });
     const patientsAfter = await db('patients').count().first();
     const auditAfter = await db('access_audit').where({ route: 'patients.import' }).count().first();
     expect(Number(patientsAfter.count)).toBe(Number(patientsBefore.count));
@@ -239,6 +245,56 @@ describe('importação Versatilis', () => {
     // a sessão da própria clínica também não altera o registro alheio
     const naoTocado = await db('patients').where({ id: outroPaciente.id }).first();
     expect(naoTocado.external_ref).toBeNull();
+  });
+
+  it('executeImport isola erro por linha: a ruim vai para falhas, as outras gravam; PDF ilegível também', async () => {
+    const item = (ref, over = {}) => ({
+      ref,
+      name: `Isolada ${ref}`,
+      name_key: `isolada ${ref}`,
+      birth_date: null,
+      phone: null,
+      conditions: [],
+      consultas: ['2025-01-02'],
+      pdf: null,
+      ...over,
+    });
+    const plan = {
+      criar: [
+        item('iso-1'),
+        item('iso-2', { name_key: null }), // viola NOT NULL: a transação dela desfaz tudo
+        item('iso-3', { pdf: 'sumiu.pdf' }),
+      ],
+      casar: [],
+      colidir: [],
+      pdfSemPaciente: [],
+      pacienteSemPdf: [],
+      ignoradas: [],
+    };
+    const r = await executeImport(db, session, plan, { readPdf: async () => null }, NOW);
+    expect(r).toMatchObject({ created: 2, notes: 2, attached: 0 });
+    expect(r.falhas).toEqual([
+      expect.objectContaining({ ref: 'iso-2', name: 'Isolada iso-2', etapa: 'paciente' }),
+      expect.objectContaining({
+        ref: 'iso-3',
+        etapa: 'anexo',
+        motivo: 'não consegui ler sumiu.pdf',
+      }),
+    ]);
+    const refs = await db('patients')
+      .where({ clinic_id: ctx.clinicId })
+      .whereIn('external_ref', ['iso-1', 'iso-2', 'iso-3'])
+      .pluck('external_ref');
+    expect(refs.sort()).toEqual(['iso-1', 'iso-3']);
+    // nada da linha que falhou ficou pela metade
+    expect(
+      await db('clinical_notes').whereRaw("source->>'ref' like 'iso-2:%'").count().first(),
+    ).toMatchObject({ count: 0 });
+    // limpa para não contaminar as contagens do teste seguinte (auditoria, pacientes)
+    const isoIds = await db('patients').whereIn('external_ref', ['iso-1', 'iso-3']).pluck('id');
+    await db('access_audit').whereIn('patient_id', isoIds).del();
+    await db('clinical_notes').whereIn('patient_id', isoIds).del();
+    await db('patients').whereIn('id', isoIds).del();
   });
 
   it('executeImport grava registered + condições + notas + anexo + respondente; casa sem duplicar; é idempotente', async () => {
