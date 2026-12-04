@@ -65,7 +65,15 @@ export async function runCycle(
   const last = lastRaw ? toDT(new Date(lastRaw)) : null;
   if (force || !last || nowDT.diff(last, 'minutes').minutes >= ALERTS_EVERY_MINUTES) {
     alerts = await evaluateAllAlerts(db, nowDT);
-    if (backupWatch) backup = await checkBackupFreshness(db, nowDT, backupWatch);
+    if (backupWatch) {
+      // a vigia nunca derruba o ciclo (nem deixa os alertas de paciente rodarem todo minuto)
+      try {
+        backup = await checkBackupFreshness(db, nowDT, backupWatch);
+      } catch (err) {
+        logger.error('backup.watch_failed', { message: err?.message });
+        backup = { status: 'error', error: err?.message ?? String(err) };
+      }
+    }
     await setSystemState(db, STATE_KEYS.lastAlerts, nowDT.toISO());
   }
   let retention = null;

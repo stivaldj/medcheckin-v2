@@ -38,7 +38,13 @@ if (process.env.BACKUP_WATCH === '1') {
       logger.error('backup.watch_no_smtp', { message: err?.message });
     }
   } else logger.warn('backup.watch_no_recipient');
-  backupWatch = { mailer, to, alertHours: Number(process.env.BACKUP_ALERT_HOURS || 36) };
+  const hours = Number(process.env.BACKUP_ALERT_HOURS || 36);
+  backupWatch = {
+    mailer,
+    to,
+    alertHours: Number.isFinite(hours) && hours > 0 ? hours : 36,
+    startedAt: new Date(), // carência de 2 h: o PC que volta de dias desligado ainda faz o catch-up
+  };
 }
 const once = process.argv.includes('--once');
 

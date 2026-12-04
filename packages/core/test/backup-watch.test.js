@@ -82,6 +82,34 @@ describe('alerta de backup atrasado (36 h sem backup bem-sucedido)', () => {
     expect((await getSystemState(db))[BACKUP_KEYS.alertSentAt]).toBeUndefined();
   });
 
+  it('scheduler recém-subido (PC voltou de dias desligado): espera 2 h pelo catch-up', async () => {
+    const mailer = fakeMailer();
+    await setSystemState(db, BACKUP_KEYS.lastOk, at(-72).toISOString());
+    const opts = { mailer, to: 'ops@example.test', startedAt: at(-0.1) };
+    const r = await checkBackupFreshness(db, T0, opts);
+    expect(r).toMatchObject({ status: 'stale', alerted: false, reason: 'grace' });
+    expect(mailer.sent).toHaveLength(0);
+    await checkBackupFreshness(db, at(2), opts);
+    expect(mailer.sent).toHaveLength(1);
+  });
+
+  it('erro na vigia não derruba o ciclo do scheduler', async () => {
+    resetCycleState();
+    const broken = { mailer: fakeMailer(), to: 'ops@example.test', alertHours: 'x' };
+    await db.raw('drop table system_state cascade');
+    await expect(checkBackupFreshness(db, T0, broken)).rejects.toThrow();
+    await db.raw(
+      'create table system_state (key varchar primary key, value jsonb, updated_at timestamptz default now())',
+    );
+    const boom = {
+      get mailer() {
+        throw new Error('vigia quebrada');
+      },
+    };
+    const s = await runCycle(db, T0, { notifier: fakeNotifier(), force: true, backupWatch: boom });
+    expect(s.backup).toMatchObject({ status: 'error' });
+  });
+
   it('sem destinatário configurado: só registra o atraso', async () => {
     await setSystemState(db, BACKUP_KEYS.lastOk, at(-40).toISOString());
     const r = await checkBackupFreshness(db, T0, {});

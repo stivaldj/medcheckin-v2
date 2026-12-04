@@ -8,7 +8,9 @@ import { logger } from '../logger.js';
  * (default 36) e manda e-mail para `to`. Repete no máx. a cada `repeatHours` (24) enquanto durar.
  *
  * Sem nenhum backup registrado (deploy novo), conta a partir da primeira vigia (`backup.watch_since`)
- * para não alarmar na largada. Falha de SMTP não derruba o ciclo: volta `error` e tenta de novo.
+ * para não alarmar na largada. Com `startedAt` (subida do scheduler), espera `graceHours` (2 h)
+ * antes de alertar: o PC que volta de dias desligado ainda vai fazer o catch-up. Falha de SMTP não
+ * derruba o ciclo: volta `error` e tenta de novo.
  */
 export const BACKUP_KEYS = {
   lastOk: 'backup.last_ok_at',
@@ -19,9 +21,18 @@ export const BACKUP_KEYS = {
 export async function checkBackupFreshness(
   db,
   now,
-  { mailer = null, to = null, alertHours = 36, repeatHours = 24 } = {},
+  {
+    mailer = null,
+    to = null,
+    alertHours = 36,
+    repeatHours = 24,
+    startedAt = null,
+    graceHours = 2,
+  } = {},
 ) {
   const nowDT = toDT(now);
+  const limit = Number(alertHours);
+  alertHours = Number.isFinite(limit) && limit > 0 ? limit : 36;
   const state = await getSystemState(db);
   const lastOk = state[BACKUP_KEYS.lastOk] ?? null;
   const since = state[BACKUP_KEYS.watchSince] ?? null;
@@ -39,6 +50,9 @@ export async function checkBackupFreshness(
   }
 
   logger.warn('backup.stale', { last_ok_at: lastOk, hours, alert_hours: alertHours });
+  if (startedAt && nowDT.diff(toDT(startedAt), 'hours').hours < graceHours) {
+    return { status: 'stale', hours, alerted: false, reason: 'grace' };
+  }
   if (!mailer || !to) return { status: 'stale', hours, alerted: false, reason: 'no_recipient' };
   const sentRaw = state[BACKUP_KEYS.alertSentAt];
   if (sentRaw && nowDT.diff(toDT(new Date(sentRaw)), 'hours').hours < repeatHours) {
@@ -53,7 +67,8 @@ export async function checkBackupFreshness(
       subject: `[MedCheck-in] Backup atrasado: ${Math.floor(hours)} h sem backup`,
       text:
         `${desde}\n\n` +
-        `O backup roda às 03:15 UTC e, se o PC estava desligado, recupera ao subir e de hora em hora.\n` +
+        `O backup roda 1×/dia (BACKUP_CRON, padrão 03:15 UTC) e, se o servidor estava desligado,\n` +
+        `recupera ao subir e de hora em hora.\n` +
         `Passar de ${alertHours} h quer dizer que ele está falhando com o sistema no ar.\n\n` +
         `Veja o log: docker logs medcheckin-backup-1 (docs/RUNBOOK.md, "Backup / restore").\n` +
         `Este aviso se repete a cada ${repeatHours} h enquanto o atraso durar.`,

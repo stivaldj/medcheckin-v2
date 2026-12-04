@@ -289,12 +289,15 @@ export interface BackupWatchOptions {
   to?: string | null;
   alertHours?: number;
   repeatHours?: number;
+  /** subida do scheduler: espera `graceHours` (2) antes de alertar */
+  startedAt?: Instant | null;
+  graceHours?: number;
 }
 export interface BackupWatchResult {
-  status: 'ok' | 'stale' | 'starting';
-  hours: number;
-  alerted: boolean;
-  reason?: 'no_recipient' | 'already_alerted';
+  status: 'ok' | 'stale' | 'starting' | 'error';
+  hours?: number;
+  alerted?: boolean;
+  reason?: 'no_recipient' | 'already_alerted' | 'grace';
   error?: string;
 }
 export const BACKUP_KEYS: { lastOk: string; watchSince: string; alertSentAt: string };

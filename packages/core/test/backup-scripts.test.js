@@ -59,6 +59,41 @@ describe('scripts/backup.sh', () => {
     await run('sha256sum', ['-c', `${dump}.sha256`], { cwd: out }); // lança se não conferir
     const psql = await readFile(path.join(dir, 'psql.log'), 'utf8');
     expect(psql).toContain('backup.last_ok_at');
+    // marcador de sucesso para o catch-up; nada em claro nem pela metade na pasta
+    expect(files).toContain('.last_ok');
+    expect(files.filter((f) => /\.tmp-|\.part$/.test(f))).toEqual([]);
+  });
+
+  it('falha no meio (openssl quebrado): não deixa dump em claro, .enc pela metade nem marcador', async () => {
+    const bin = await stubBin(dir);
+    await writeFile(path.join(bin, 'openssl'), '#!/bin/sh\necho quebrado >&2\nexit 1\n');
+    await chmod(path.join(bin, 'openssl'), 0o755);
+    const err = await run('sh', [BACKUP], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        BACKUP_DIR: out,
+        BACKUP_PASSPHRASE: 'teste-nao-e-segredo',
+        TMPDIR: dir,
+      },
+    }).catch((e) => e);
+    expect(err.code).not.toBe(0);
+    expect(err.stdout).toContain('backup.failed');
+    expect(await readdir(out)).toEqual([]);
+    expect((await readdir(dir)).filter((f) => /dump|tar/.test(f))).toEqual([]);
+  });
+
+  it('psql falhando: backup fica, mas o log diz por quê', async () => {
+    const bin = await stubBin(dir);
+    await writeFile(path.join(bin, 'psql'), '#!/bin/sh\necho "FATAL: senha errada" >&2\nexit 2\n');
+    const { stdout } = await run('sh', [BACKUP], {
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        BACKUP_DIR: out,
+        BACKUP_PASSPHRASE: 'teste-nao-e-segredo',
+      },
+    });
+    expect(stdout).toContain('"msg":"backup.record_failed"');
+    expect(stdout).toContain('senha errada');
   });
 });
 
@@ -86,15 +121,21 @@ describe('scripts/backup-guard.sh (catch-up)', () => {
     expect(await ran()).toBe(1);
   });
 
-  it('backup com menos de 20 h: não roda', async () => {
-    await writeFile(path.join(dir, 'medcheckin-20261204T031500Z.dump.enc'), 'x');
+  it('backup bem-sucedido há menos de 20 h: não roda', async () => {
+    await writeFile(path.join(dir, '.last_ok'), '2026-12-04T03:15:01Z');
     const { stdout } = await guard();
     expect(stdout).toContain('backup.catchup_skip');
     expect(await ran()).toBe(0);
   });
 
-  it('backup com mais de 20 h: roda agora', async () => {
-    const f = path.join(dir, 'medcheckin-20261203T031500Z.dump.enc');
+  it('arquivo recente sem marcador de sucesso (backup que falhou no meio): roda', async () => {
+    await writeFile(path.join(dir, 'medcheckin-20261204T031500Z.dump.enc'), 'x');
+    await guard();
+    expect(await ran()).toBe(1);
+  });
+
+  it('backup bem-sucedido há mais de 20 h: roda agora', async () => {
+    const f = path.join(dir, '.last_ok');
     await writeFile(f, 'x');
     const old = new Date(Date.now() - 21 * 3600_000);
     await utimes(f, old, old);
@@ -103,7 +144,7 @@ describe('scripts/backup-guard.sh (catch-up)', () => {
   });
 
   it('--force roda mesmo com backup recente (a rodada diária das 03:15)', async () => {
-    await writeFile(path.join(dir, 'medcheckin-20261204T031500Z.dump.enc'), 'x');
+    await writeFile(path.join(dir, '.last_ok'), 'x');
     await guard(['--force']);
     expect(await ran()).toBe(1);
   });
