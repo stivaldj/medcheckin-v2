@@ -20,6 +20,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
+import { fmtDateTime } from '@/lib/format';
 import type { RespondentRow, SetupStatus } from '@medcheckin/core';
 
 type Respondent = RespondentRow & { invite_url: string; setup: SetupStatus };
@@ -222,6 +223,12 @@ export function RespondentsCard({
                   {r.setup.complete ? 'celular pronto' : 'configuração pendente'}
                 </Badge>
               </div>
+              {r.consent_revoked_at && !r.accepted_at && (
+                <p className="mt-2 text-sm text-destructive" data-testid="opted-out">
+                  Saiu do acompanhamento pelo app em {fmtDateTime(r.consent_revoked_at)}. Para
+                  voltar, gere um link novo e peça um novo aceite do termo.
+                </p>
+              )}
               <div className="mt-2">
                 <SetupSteps setup={r.setup} />
               </div>
